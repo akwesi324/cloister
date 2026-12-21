@@ -1,5 +1,7 @@
 # Cloister
 
+![Cloister: three sealed rooms, stacked](docs/banner.webp)
+
 A compartmentalised security workstation for **ethical hacking, SOC analysis and digital forensics**, inspired by Qubes OS, that runs **on top of Windows or macOS** without replacing, repartitioning or modifying the installed operating system.
 
 Everything lives in one folder on your computer. Delete the folder and Cloister is gone.
