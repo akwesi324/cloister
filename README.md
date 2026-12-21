@@ -96,4 +96,4 @@ test/                  unit tests (npm test) and shell syntax checks (npm run ch
 
 ## License
 
-<img src="docs/black-ninja.svg" alt="" width="44" align="middle"> MIT. © MaskedOps.
+<img src="docs/black-ninja.svg" alt="" width="44" align="middle"> MIT. © Masked Group.
