@@ -11,6 +11,7 @@ restic
 curl
 jq
 unzip
+bzip2
 zip
 papirus-icon-theme
 fonts-firacode

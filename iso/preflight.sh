@@ -1,6 +1,7 @@
 #!/bin/bash
 # A rehearsal of the parts of the ISO build most likely to fail, in a kalilinux/kali-rolling container.
 set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive
 here=$(cd "$(dirname "$0")" && pwd)
 echo "== every package exists"
 node "$here/check-packages.mjs"
@@ -18,7 +19,7 @@ fi
 echo "$(grep -c '^Inst' /tmp/plan.txt) packages would be installed"
 echo "== the toolkit downloads, matches its checksums and installs"
 [ -f "$here/dist/cloister-toolkit.zip" ] || node "$here/toolkit/bundle.mjs"
-apt-get install -y --no-install-recommends unzip jq python3-pip python3-pefile python3-yaml bsdextrautils file >/dev/null
+apt-get install -y --no-install-recommends unzip bzip2 jq python3-pip python3-pefile python3-yaml bsdextrautils file >/dev/null
 bash "$here/overlay/includes.chroot/usr/local/bin/cl-toolkit" install "$here/dist/cloister-toolkit.zip"
 bash "$here/overlay/includes.chroot/usr/local/bin/cl-toolkit" list
 [ -z "$(find /tmp -maxdepth 1 -name 'tmp.*')" ] || { echo "temporary files were left behind"; exit 1; }
@@ -33,5 +34,6 @@ try 'hayabusa' hayabusa help
 try 'velociraptor|usage' velociraptor --help
 try 'sqlcmd|usage' sqlcmd --help
 try 'avml|usage' avml --help
+try 'lnk|usage' python3 -c 'import LnkParse3, sys; print("usage lnk")'
 try 'hindsight|usage' hindsight --help
 exit $fail
