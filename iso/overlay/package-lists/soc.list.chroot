@@ -1,5 +1,4 @@
 # SOC: network monitoring, log triage, detection rules. No SIEM server: too big for 8 GB of RAM.
-zeek
 suricata
 tshark
 wireshark

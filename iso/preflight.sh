@@ -6,7 +6,15 @@ echo "== every package exists"
 node "$here/check-packages.mjs"
 echo "== all packages can be installed together"
 mapfile -t names < <(grep -hvE '^(#|$)' "$here"/overlay/package-lists/*.list.chroot)
-apt-get install -s "${names[@]}" > /tmp/plan.txt || { tail -40 /tmp/plan.txt; exit 1; }
+fail=0
+if ! apt-get install -s "${names[@]}" > /tmp/plan.txt 2>&1; then
+  fail=1
+  good=()
+  for n in "${names[@]}"; do
+    if apt-get install -s "$n" > /tmp/one.txt 2>&1; then good+=("$n"); else echo "BROKEN package $n"; grep -m3 'Depends' /tmp/one.txt || true; fi
+  done
+  apt-get install -s "${good[@]}" > /tmp/plan.txt 2>&1 || { echo "the remaining packages clash with each other:"; grep -v '^Inst\|^Conf' /tmp/plan.txt | head -60; }
+fi
 echo "$(grep -c '^Inst' /tmp/plan.txt) packages would be installed"
 echo "== the toolkit downloads, matches its checksums and installs"
 [ -f "$here/dist/cloister-toolkit.zip" ] || node "$here/toolkit/bundle.mjs"
@@ -15,7 +23,6 @@ bash "$here/overlay/includes.chroot/usr/local/bin/cl-toolkit" install "$here/dis
 bash "$here/overlay/includes.chroot/usr/local/bin/cl-toolkit" list
 [ -z "$(find /tmp -maxdepth 1 -name 'tmp.*')" ] || { echo "temporary files were left behind"; exit 1; }
 grep -q '/sqlcmd"' /usr/local/bin/sqlcmd
-fail=0
 try() { # try <words expected in the output> <command...>
   local want=$1 out; shift
   out=$(timeout 90 "$@" 2>&1 </dev/null || true)

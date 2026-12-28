@@ -27,7 +27,7 @@ rename fails in a minute instead of hours in.
 - Kali's standard kit (`kali-linux-default`: Metasploit, Burp, nmap, John, sqlmap, …).
 - CHFI: Sleuth Kit/Autopsy, Volatility 3, Plaso, dc3dd/Guymager, libyal parsers, RegRipper,
   Hayabusa, Velociraptor, MemProcFS, ALEAPP/iLEAPP, Hindsight, oletools, YARA, Ghidra.
-- SOC: Zeek, Suricata, Chainsaw, Sigma, tshark.
+- SOC: Suricata, Chainsaw, Sigma, tshark. (Zeek is left out: Kali's package can't be installed on current Kali.)
 - CEH: `kali-linux-labs` (DVWA, Juice Shop — legal practice targets), plus recon/web tooling.
 - Tools Kali does not package are pinned by version and SHA-256 in `toolkit/manifest.json`,
   bundled into one verified zip, and installed by `cl-toolkit`.
