@@ -1,0 +1,20 @@
+[Unit]
+Description=Cloister start-up password
+After=live-config.service systemd-udevd.service keyboard-setup.service console-setup.service plymouth-start.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Environment=HOME=/root TERM=linux LANG=C.UTF-8
+ExecStartPre=-/usr/bin/plymouth --wait quit
+ExecStartPre=-/usr/bin/dmesg --console-level 1
+# Keep start-up messages off the password screen.
+ExecStartPre=-/usr/bin/kill -s RTMIN+21 1
+ExecStart=/usr/local/bin/cloister-lock boot
+TimeoutStartSec=infinity
+StandardInput=tty-force
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes

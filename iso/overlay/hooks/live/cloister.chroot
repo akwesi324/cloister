@@ -1,7 +1,10 @@
 #!/bin/bash
 # Runs once inside the image while it is being built.
 set -euo pipefail
-chmod 0755 /usr/local/bin/cl-case /usr/local/bin/cl-toolkit
+chmod 0755 /usr/local/bin/cl-case /usr/local/bin/cl-toolkit /usr/local/bin/cloister-lock
+# The start-up password holds back this login screen. Fail the build if Kali ever changes it for another.
+[ -f /usr/lib/systemd/system/lightdm.service ]
+for c in cryptsetup sfdisk partx isosize findmnt mkfs.ext4 systemctl; do command -v "$c" >/dev/null || { echo "missing: $c"; exit 1; }; done
 cl-toolkit install /opt/cloister-toolkit.zip
 rm -f /opt/cloister-toolkit.zip
 apt-get clean

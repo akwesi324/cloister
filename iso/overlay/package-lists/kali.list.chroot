@@ -5,6 +5,7 @@ kali-desktop-xfce
 kali-linux-default
 cryptsetup
 cryptsetup-initramfs
+fdisk
 keepassxc
 age
 restic

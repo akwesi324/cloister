@@ -47,10 +47,38 @@ test("boot menus: evidence mode never opens saved storage", () => {
 });
 
 test("shell scripts parse", { skip: !hasBash }, () => {
-  for (const f of [path.join(iso, "build.sh"), path.join(overlay, "hooks", "live", "cloister.chroot"), path.join(bin, "cl-case"), path.join(bin, "cl-toolkit")]) {
+  for (const f of [path.join(iso, "build.sh"), path.join(overlay, "hooks", "live", "cloister.chroot"), path.join(bin, "cl-case"), path.join(bin, "cl-toolkit"), path.join(bin, "cloister-lock")]) {
     const r = spawnSync("bash", ["-n"], { input: fs.readFileSync(f) });
     assert.equal(r.status, 0, `${f}: ${r.stderr}`);
   }
+});
+
+test("cl-case: Evidence mode saves nothing until the case drive is open", { skip: !hasBash }, () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cl-ready-")).replaceAll("\\", "/");
+  try {
+    fs.writeFileSync(`${tmp}/cmdline`, "boot=live noautomount cloister_evidence\n");
+    const run = (cmdline) => spawnSync("bash", [path.join(bin, "cl-case").replaceAll("\\", "/"), "new", "op"], { encoding: "utf8", env: { ...process.env, CL_CASES: `${tmp}/cases`, CL_CMDLINE: cmdline } });
+    const refused = run(`${tmp}/cmdline`);
+    assert.notEqual(refused.status, 0);
+    assert.match(refused.stderr, /Open it first/);
+    assert.ok(!fs.existsSync(`${tmp}/cases`));
+    assert.equal(run(`${tmp}/none`).status, 0);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("start-up password: no desktop or text login starts without it", () => {
+  const units = path.join(overlay, "includes.chroot", "etc", "systemd", "system");
+  for (const u of ["getty@", "serial-getty@", "lightdm", "display-manager"]) {
+    const text = read(units, `${u}.service.d`, "cloister-lock.conf");
+    assert.match(text, /^Requires=cloister-lock\.service$/m, u);
+    assert.match(text, /^After=cloister-lock\.service$/m, u);
+  }
+  assert.match(read(units, "cloister-lock.service"), /^ExecStart=\/usr\/local\/bin\/cloister-lock boot$/m);
+  const src = read(bin, "cloister-lock");
+  assert.equal(src.match(/--pbkdf argon2id/g).length, 2);
+  assert.doesNotMatch(src, /cryptsetup[^\n]*\$(answer|new|old)\b(?!")/, "a password must never be an argument other programs can see");
 });
 
 test("cl-case: intake, verify, tampering, report", { skip: !hasBash }, () => {
@@ -69,7 +97,7 @@ test("cl-case: intake, verify, tampering, report", { skip: !hasBash }, () => {
     assert.equal(run("log", "case-1", "moved to safe").status, 0);
     const ok = run("verify", "case-1");
     assert.equal(ok.status, 0, ok.stdout + ok.stderr);
-    assert.match(ok.stdout, /All 1 items match/);
+    assert.match(ok.stdout, /The 1 item matches/);
     assert.equal(run("report", "case-1").status, 0);
     assert.match(read(dir, "report.md"), /disk_image\.bin \| `[0-9a-f]{64}` \|/);
     assert.notEqual(run("report", "case-1").status, 0, "must not overwrite a report");

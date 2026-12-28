@@ -7,6 +7,12 @@ sha() { sha256sum < "$1" | cut -d' ' -f1; }
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 clean() { printf '%s' "$*" | tr '\t\r\n' '   '; }
 
+# In Evidence mode the case folder is only memory until the case drive is open, so work saved there would be lost.
+ready() {
+  grep -qsw cloister_evidence "${CL_CMDLINE:-/proc/cmdline}" || return 0
+  mountpoint -q "$cases" || die "your case drive is not open, so nothing would be kept. Open it first: sudo cl-case drive <partition>"
+}
+
 usage() { cat <<'U'
 cl-case drive <partition>             open your case drive (its label must start with CASES)
 cl-case new <case>                    create a case
@@ -119,7 +125,7 @@ cmd_verify() {
     elif [ "$(sha "$dir/evidence/$item")" = "$want" ]; then echo "ok       $item"
     else echo "CHANGED  $item"; bad=1; fi
   done < "$dir/custody.tsv"
-  if [ $bad = 0 ]; then log_line verified "$n items" - "all hashes and the log match"; echo "All $n items match."
+  if [ $bad = 0 ]; then log_line verified "$n items" - "all hashes and the log match"; if [ $n = 1 ]; then echo "The 1 item matches."; else echo "All $n items match."; fi
   else log_line verify-FAILED "$n items" - "see output"; die "verification failed"; fi
 }
 
@@ -137,6 +143,7 @@ cmd_report() {
   echo "Wrote $out"
 }
 
+case ${1:-} in new|authorize|intake|verify|log|report) ready ;; esac
 case ${1:-} in
   drive) cmd_drive "${2:-}" ;;
   new) cmd_new "${2:-}" ;;

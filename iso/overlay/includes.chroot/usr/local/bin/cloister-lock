@@ -1,0 +1,155 @@
+#!/bin/bash
+# cloister-lock: the start-up password.
+# The password opens one LUKS2 partition on the Cloister stick, the same one Work mode keeps your files on.
+# Nothing else is stored: no password, no hash of it outside the LUKS header.
+set -uo pipefail
+min=8 label=CLOISTER map=cloister-new
+say() { fold -sw 76 <<<"$*"; }
+bold() { printf '\033[1m%s\033[0m\n' "$*"; }
+bad() { printf '\033[31m%s\033[0m\n' "$*"; }
+evidence() { grep -qw cloister_evidence /proc/cmdline; }
+
+# The disk Cloister started from, and the encrypted partition on it (yours, if you made one by hand).
+find_stick() {
+  local src=${CLOISTER_MEDIUM:-} parent
+  [ -n "$src" ] || src=$(findmnt -nro SOURCE /run/live/medium 2>/dev/null)
+  stick='' lock=''
+  [ -b "$src" ] || return 0
+  stick=$src
+  parent=$(lsblk -dnro PKNAME "$src" 2>/dev/null)
+  [ -z "$parent" ] || stick=/dev/$parent
+  local part type
+  while read -r part type; do
+    if [ "$type" = part ] && cryptsetup isLuks "$part" 2>/dev/null; then lock=$part; break; fi
+  done < <(lsblk -nrpo NAME,TYPE "$stick")
+}
+writable() { [ -n "$stick" ] && [ "$(lsblk -dnro TYPE "$stick")" = disk ] && [ "$(blockdev --getro "$stick")" = 0 ]; }
+opened() { lsblk -nro TYPE "$lock" | grep -qx crypt; }
+
+ask() { # ask <question>: the answer is left in $answer; what you type is not shown
+  answer=''
+  printf '%s: ' "$1"
+  IFS= read -rs answer || { say; sleep 1; return 1; }
+  say
+}
+right() { printf %s "$1" | cryptsetup open --test-passphrase --readonly --key-file=- "$lock" 2>/dev/null; }
+
+choose() { # leaves a new password in $new
+  while :; do
+    ask 'New password' || continue; new=$answer
+    if [ "${#new}" -lt $min ]; then bad "Use at least $min characters."; continue; fi
+    ask 'Type it again' || continue
+    [ "$answer" != "$new" ] || return 0
+    bad 'The two passwords are not the same.'
+  done
+}
+
+# At most 256 MB of memory for each guess, so the stick also opens on a small laptop.
+encrypt() { # encrypt <partition>
+  printf %s "$new" | cryptsetup luksFormat --batch-mode --type luks2 --label "$label" --pbkdf argon2id --pbkdf-memory 262144 --key-file=- "$1" &&
+    printf %s "$new" | cryptsetup open --key-file=- "$1" "$map" || return 1
+  local dir ok=1
+  dir=$(mktemp -d)
+  mkfs.ext4 -q -F -L persistence "/dev/mapper/$map" && mount "/dev/mapper/$map" "$dir" &&
+    printf '/ union\n' > "$dir/persistence.conf" && sync && ok=0
+  umount "$dir" 2>/dev/null; rmdir "$dir"
+  cryptsetup close "$map"
+  return $ok
+}
+
+# A new partition in the empty space after Cloister. Nothing already on the stick is moved or changed.
+add_partition() {
+  local start total nr before
+  start=$(sfdisk --dump "$stick" 2>/dev/null | sed -nE 's/.*start= *([0-9]+), *size= *([0-9]+).*/\1 \2/p' | awk '{e=$1+$2; if (e>m) m=e} END {print m+0}')
+  local iso; iso=$(isosize "$stick" 2>/dev/null || echo 0)
+  iso=$(( (iso + 511) / 512 )); [ "$iso" -le "$start" ] || start=$iso
+  [ "$start" -gt 0 ] || return 1
+  start=$(( (start + 2047) / 2048 * 2048 ))
+  total=$(blockdev --getsz "$stick")
+  [ $((total - start)) -ge 262144 ] || { bad 'There is less than 128 MB of empty space on the stick.'; return 1; }
+  before=$(lsblk -nrpo NAME "$stick")
+  printf 'start=%s, type=L\n' "$start" | sfdisk --append --no-reread --force --wipe never --quiet "$stick" >/dev/null 2>&1 || return 1
+  nr=$(sfdisk --dump "$stick" | grep "start= *$start," | sed -nE 's/^[^ ]*[^0-9]([0-9]+) :.*/\1/p')
+  [ -n "$nr" ] || return 1
+  partx --add --nr "$nr" "$stick" 2>/dev/null
+  udevadm settle 2>/dev/null; sleep 1
+  part=$(comm -13 <(sort <<<"$before") <(lsblk -nrpo NAME "$stick" | sort) | head -1)
+  [ -b "$part" ]
+}
+
+restart() { say; read -rp 'Press Enter to restart. '; systemctl reboot; sleep infinity; }
+go_on() { # go_on <why>: only when this stick or disc has no way to keep a password
+  bad "$1"
+  say 'Cloister cannot keep a password here, so this start is not locked.'
+  read -rp 'Press Enter to carry on. '; exit 0
+}
+
+set_up() {
+  if evidence; then
+    bold 'No password has been set on this stick yet.'
+    say 'Evidence mode never writes to a disk, not even this one. Restart, choose Clean, and set your password there.'
+    restart
+  fi
+  writable || go_on 'This Cloister is running from something that cannot be written to.'
+  bold 'Set your start-up password'
+  say 'Cloister will ask for it every time it starts, in every mode. What you type is not shown.'
+  say 'It also encrypts the files you keep in Work mode. If you forget it, they cannot be recovered.'
+  say; choose
+  say 'Encrypting. This takes a few seconds.'
+  part=$lock
+  [ -n "$part" ] || add_partition || go_on 'Cloister could not make room on the stick.'
+  encrypt "$part" || go_on 'Cloister could not write to the stick.'
+  new='' answer=''
+  bold 'Your password is set.'
+  if grep -qw persistence /proc/cmdline; then say 'Your files are kept from the next start in Work mode.'; restart; fi
+  sleep 2
+}
+
+erase() {
+  if evidence; then bad 'Evidence mode never writes to a disk. Restart in Clean mode to erase.'; return; fi
+  bad 'This erases the password and every file kept in Work mode. It cannot be undone.'
+  local sure; read -rp 'Type ERASE to go ahead, or press Enter to go back: ' sure
+  [ "$sure" = ERASE ] || return
+  cryptsetup luksErase --batch-mode "$lock" && set_up && exit 0
+}
+
+boot() {
+  trap '' INT TSTP QUIT
+  local wrong=0 n
+  printf '\033[2J\033[H\n'; bold 'CLOISTER'; say
+  find_stick
+  if [ -z "$lock" ]; then set_up; exit 0; fi
+  opened && exit 0 # Work mode has already asked, and the password was right.
+  while :; do
+    say 'Enter your password. If you have forgotten it, type erase to start again.'
+    ask 'Password' || continue
+    if [ "$answer" = erase ]; then erase; continue; fi
+    [ -n "$answer" ] || continue
+    if right "$answer"; then answer=''; say 'Unlocked.'; exit 0; fi
+    answer=''; wrong=$((wrong + 1)); bad 'That password is not right.'
+    if [ $wrong -gt 2 ]; then
+      n=$((5 * (wrong - 2))); [ $n -le 30 ] || n=30
+      say "Wait $n seconds."; sleep $n
+      while read -rst 0.01 -n 1000; do :; done # drop anything typed while waiting
+    fi
+  done
+}
+
+change() {
+  [ "$(id -u)" = 0 ] || { say 'Run it with sudo.'; exit 1; }
+  find_stick
+  [ -n "$lock" ] || { bad 'No password has been set on this stick.'; exit 1; }
+  if evidence; then bad 'Evidence mode never writes to a disk. Restart in Clean mode to change the password.'; exit 1; fi
+  ask 'Password now' || exit 1; local old=$answer
+  right "$old" || { bad 'That password is not right.'; exit 1; }
+  choose
+  cryptsetup luksChangeKey --batch-mode --pbkdf argon2id --pbkdf-memory 262144 --key-file <(printf %s "$old") "$lock" <(printf %s "$new") ||
+    { bad 'The password was not changed.'; exit 1; }
+  bold 'Your password is changed.'
+}
+
+case ${1:-} in
+  boot) boot ;;
+  change) change ;;
+  *) say 'sudo cloister-lock change   change your start-up password' ;;
+esac
