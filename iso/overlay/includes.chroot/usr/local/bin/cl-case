@@ -1,0 +1,150 @@
+#!/bin/bash
+# cl-case: case folders, evidence intake with hashes, and a tamper-evident custody log.
+set -euo pipefail
+cases=${CL_CASES:-/mnt/cases}
+die() { echo "cl-case: $*" >&2; exit 1; }
+sha() { sha256sum < "$1" | cut -d' ' -f1; }
+now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+clean() { printf '%s' "$*" | tr '\t\r\n' '   '; }
+
+usage() { cat <<'U'
+cl-case drive <partition>             open your case drive (its label must start with CASES)
+cl-case new <case>                    create a case
+cl-case authorize <case> <who> <scope>     record consent or a warrant (needed before face/CDR work)
+cl-case authorized <case>             exit 0 if the case has a valid authorisation (used by other tools)
+cl-case intake <case> <file|disk> [note]   copy or image evidence, hash it, log it
+cl-case verify <case>                 re-hash all evidence and check the log
+cl-case log <case> <note>             add a note to the custody log
+cl-case report <case>                 write report.md
+U
+}
+
+open_case() {
+  [[ ${1:-} =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "use letters, numbers, dots and dashes for the case name"
+  dir="$cases/$1"
+  [ -d "$dir/evidence" ] || die "no case called $1 in $cases"
+}
+
+# Each line carries the hash of the line before it, so a later edit breaks the chain.
+log_line() { # action item sha256 note
+  local f="$dir/custody.tsv" prev
+  prev=$(tail -n 1 "$f" | sha256sum | cut -d' ' -f1)
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(now)" "${CL_EXAMINER:-${SUDO_USER:-$(id -un)}}" "$1" "$(clean "$2")" "$3" "$(clean "$4")" "$prev" >> "$f"
+}
+
+# Record who authorised face/CDR analysis on this case: a person's consent, or a warrant.
+# The tools that touch biometrics or call records refuse to run without one of these.
+cmd_authorize() {
+  open_case "${1:-}"
+  local who=${2:-} scope=${3:-}
+  [ -n "$who" ] && [ -n "$scope" ] || die "usage: cl-case authorize <case> <who-consented-or-warrant> <scope>"
+  local f="$dir/authorization.tsv"
+  [ -e "$f" ] || printf 'time_utc\texaminer\twho_or_warrant\tscope\tsignature\n' > "$f"
+  printf '%s\t%s\t%s\t%s\t%s\n' "$(now)" "${CL_EXAMINER:-${SUDO_USER:-$(id -un)}}" "$(clean "$who")" "$(clean "$scope")" "${CL_SIGNATURE:-pending}" >> "$f"
+  log_line authorized "$(clean "$who")" - "scope: $(clean "$scope")"
+  echo "Authorisation recorded for $1. Face and CDR tools are now unlocked for this case."
+}
+
+# Other tools call this; it is silent and just sets the exit status.
+cmd_authorized() {
+  open_case "${1:-}"
+  [ -s "$dir/authorization.tsv" ] && [ "$(wc -l < "$dir/authorization.tsv")" -gt 1 ]
+}
+
+cmd_drive() {
+  local part=${1:-} label parent
+  [ -b "$part" ] || die "not a partition: $part"
+  label=$(lsblk -dno LABEL "$part")
+  [[ $label == CASES* ]] || die "$part is labelled '${label:-nothing}'. Only a partition labelled CASES... is ever made writable."
+  parent=$(lsblk -dno PKNAME "$part")
+  if [ -n "$parent" ]; then blockdev --setrw "/dev/$parent"; fi
+  blockdev --setrw "$part"
+  mkdir -p "$cases"
+  mount -o nodev,nosuid,noexec "$part" "$cases"
+  echo "Case drive open at $cases"
+}
+
+cmd_new() {
+  [[ ${1:-} =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "use letters, numbers, dots and dashes for the case name"
+  dir="$cases/$1"
+  [ ! -e "$dir" ] || die "$1 already exists"
+  mkdir -p "$dir"/{evidence,work,export,notes}
+  printf 'time_utc\texaminer\taction\titem\tsha256\tnote\tprevious_line_sha256\n' > "$dir/custody.tsv"
+  log_line created "$1" - "case opened"
+  echo "Case ready: $dir"
+}
+
+cmd_intake() {
+  open_case "${1:-}"
+  local src=${2:-} note=${3:-} name out before after stamp
+  [ -e "$src" ] || die "no such file or disk: $src"
+  stamp=$(date -u +%Y%m%dT%H%M%SZ)
+  name="$stamp-$(basename "$src" | tr -c 'A-Za-z0-9._\n-' '_')"
+  if [ -b "$src" ]; then
+    [ -z "$(lsblk -no MOUNTPOINTS "$src" | tr -d '[:space:]')" ] || die "$src is mounted; unmount it first"
+    blockdev --setro "$src"
+    [ "$(blockdev --getro "$src")" = 1 ] || die "could not make $src read-only; stopping"
+    out="$dir/evidence/$name.dd"
+    lsblk -o NAME,SIZE,MODEL,SERIAL,FSTYPE,LABEL "$src" > "$dir/evidence/$name.source.txt"
+    dc3dd if="$src" hash=sha256 hof="$out" log="$dir/evidence/$name.dc3dd.log"
+    before=$(grep -oE '\b[0-9a-f]{64}\b' "$dir/evidence/$name.dc3dd.log" | head -1)
+    [ -n "$before" ] || die "dc3dd recorded no hash; see $name.dc3dd.log"
+  elif [ -f "$src" ]; then
+    out="$dir/evidence/$name"
+    before=$(sha "$src")
+    cp --preserve=timestamps "$src" "$out"
+  else die "$src is a folder; put it in an archive first (tar) so it has one hash"; fi
+  after=$(sha "$out")
+  if [ "$before" != "$after" ]; then
+    log_line intake-FAILED "$name" "$after" "source was $before"
+    die "HASH MISMATCH for $name. Do not use this copy."
+  fi
+  chmod a-w "$out"
+  log_line intake "$(basename "$out")" "$after" "from $src. $note"
+  echo "Stored $(basename "$out")"; echo "SHA-256 $after"
+}
+
+cmd_verify() {
+  open_case "${1:-}"
+  local bad=0 prev='' line first=1 action item want prevcol n=0
+  while IFS= read -r line; do
+    if [ $first = 1 ]; then first=0; prev=$(printf '%s\n' "$line" | sha256sum | cut -d' ' -f1); continue; fi
+    prevcol=${line##*$'\t'}
+    [ "$prevcol" = "$prev" ] || { echo "LOG CHANGED before: $(cut -f1,3,4 <<<"$line")"; bad=1; }
+    prev=$(printf '%s\n' "$line" | sha256sum | cut -d' ' -f1)
+    action=$(cut -f3 <<<"$line"); item=$(cut -f4 <<<"$line"); want=$(cut -f5 <<<"$line")
+    [ "$action" = intake ] || continue
+    n=$((n + 1))
+    if [ ! -f "$dir/evidence/$item" ]; then echo "MISSING  $item"; bad=1
+    elif [ "$(sha "$dir/evidence/$item")" = "$want" ]; then echo "ok       $item"
+    else echo "CHANGED  $item"; bad=1; fi
+  done < "$dir/custody.tsv"
+  if [ $bad = 0 ]; then log_line verified "$n items" - "all hashes and the log match"; echo "All $n items match."
+  else log_line verify-FAILED "$n items" - "see output"; die "verification failed"; fi
+}
+
+cmd_report() {
+  open_case "${1:-}"
+  local out="$dir/report.md"
+  [ ! -e "$out" ] || die "$out exists; rename it first so nothing you wrote is lost"
+  { printf '# Case %s\n\nPrepared: %s UTC\n\n' "$1" "$(now)"
+    printf '## Summary\n\n\n## Scope and authority\n\nWarrant, consent or client instruction:\n\n## Evidence\n\n| Item | SHA-256 | Received (UTC) | By |\n|---|---|---|---|\n'
+    awk -F'\t' '$3=="intake"{gsub(/\|/,"/");printf "| %s | `%s` | %s | %s |\n",$4,$5,$1,$2}' "$dir/custody.tsv"
+    printf '\n## Method and tools\n\n\n## Findings\n\n\n## Limits\n\n\n## Chain of custody\n\n| Time (UTC) | Examiner | Action | Item | Note |\n|---|---|---|---|---|\n'
+    awk -F'\t' 'NR>1{gsub(/\|/,"/");printf "| %s | %s | %s | %s | %s |\n",$1,$2,$3,$4,$6}' "$dir/custody.tsv"
+  } > "$out"
+  log_line report report.md "$(sha "$out")" "draft written"
+  echo "Wrote $out"
+}
+
+case ${1:-} in
+  drive) cmd_drive "${2:-}" ;;
+  new) cmd_new "${2:-}" ;;
+  authorize) cmd_authorize "${2:-}" "${3:-}" "${4:-}" ;;
+  authorized) cmd_authorized "${2:-}" ;;
+  intake) cmd_intake "${2:-}" "${3:-}" "${4:-}" ;;
+  verify) cmd_verify "${2:-}" ;;
+  log) open_case "${2:-}"; [ -n "${3:-}" ] || die "write a note"; log_line note - - "${*:3}" ;;
+  report) cmd_report "${2:-}" ;;
+  *) usage ;;
+esac

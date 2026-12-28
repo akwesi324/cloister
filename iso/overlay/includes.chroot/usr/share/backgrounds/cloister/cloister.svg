@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#11151f"/>
+      <stop offset="1" stop-color="#0b0e14"/>
+    </linearGradient>
+  </defs>
+  <rect width="1920" height="1080" fill="url(#bg)"/>
+  <g fill="none" stroke="#1c8a8a" stroke-opacity="0.18" stroke-width="2">
+    <circle cx="960" cy="540" r="180"/><circle cx="960" cy="540" r="300"/><circle cx="960" cy="540" r="440"/>
+  </g>
+  <g transform="translate(860,300) scale(0.83)">
+    <path d="M68 196 V116 a60 60 0 0 1 120 0 V196" fill="none" stroke="#2bb6b6" stroke-width="12" stroke-linecap="round"/>
+    <path d="M100 196 V128 a28 28 0 0 1 56 0 V196" fill="none" stroke="#2bb6b6" stroke-opacity="0.5" stroke-width="8"/>
+    <line x1="52" y1="196" x2="204" y2="196" stroke="#2bb6b6" stroke-width="12" stroke-linecap="round"/>
+    <circle cx="128" cy="150" r="15" fill="#e6edf3"/>
+    <path d="M121 158 L117 184 H139 L135 158 Z" fill="#e6edf3"/>
+  </g>
+  <text x="960" y="760" text-anchor="middle" font-family="Fira Code, monospace" font-size="92" fill="#e6edf3" letter-spacing="14">CLOISTER</text>
+  <text x="960" y="818" text-anchor="middle" font-family="Fira Code, monospace" font-size="26" fill="#2bb6b6" letter-spacing="8">CHFI · SOC · CEH</text>
+</svg>

@@ -1,0 +1,24 @@
+label live-@FLAVOUR@
+        menu label Cloister: ^Clean      nothing is kept after shutdown
+        menu default
+        linux @LINUX@
+        initrd @INITRD@
+        append @APPEND_LIVE@
+
+label live-work
+        menu label Cloister: ^Work       your encrypted files and settings
+        linux @LINUX@
+        initrd @INITRD@
+        append @APPEND_LIVE@ persistent=cryptsetup persistence-encryption=luks persistence
+
+label live-evidence
+        menu label Cloister: ^Evidence   every disk read-only, nothing mounted
+        linux @LINUX@
+        initrd @INITRD@
+        append @APPEND_LIVE@ noswap systemd.swap=no noautomount cloister_evidence
+
+label live-@FLAVOUR@-failsafe
+        menu label Cloister: ^Fail-safe  if the screen stays black
+        linux @LINUX@
+        initrd @INITRD@
+        append @APPEND_LIVE_FAILSAFE@

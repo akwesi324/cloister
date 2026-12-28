@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""cl-identity - enrolment-based face recognition for Cloister.
+
+Two jobs, one guard-railed design:
+  * your own vault: enrol your face, then unlock YOUR OWN encrypted documents;
+  * case work: compare faces only among images already in a case you are authorised to examine.
+
+By design it can only ever see faces you enrol or images already inside a case folder.
+It has no connection to the web, to any face database, or to any outside service. It cannot
+be pointed at a stranger, because there is nothing for it to reach.
+"""
+import argparse, json, os, subprocess, sys, time
+from pathlib import Path
+
+HOME = Path(os.environ.get("CL_IDENTITY_HOME", Path.home() / ".cloister" / "identity"))
+CASES = Path(os.environ.get("CL_CASES", "/mnt/cases"))
+MATCH = float(os.environ.get("CL_FACE_THRESHOLD", "70"))  # LBPH distance; lower is a closer match
+
+def die(msg):
+    print(f"cl-identity: {msg}", file=sys.stderr); sys.exit(1)
+
+def _cv():
+    try:
+        import cv2, numpy as np
+    except ImportError:
+        die("python3-opencv and python3-numpy are required")
+    if not hasattr(cv2, "face"):
+        die("this OpenCV build has no face module (needs opencv-contrib)")
+    return cv2, np
+
+def _faces(cv2, np, path):
+    img = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+    if img is None:
+        return []
+    cascade = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+    out = []
+    for (x, y, w, h) in cascade.detectMultiScale(img, 1.1, 5, minSize=(60, 60)):
+        out.append(cv2.resize(img[y:y+h, x:x+w], (200, 200)))
+    return out
+
+def _train(cv2, np, people):
+    """people: {label_int: [face arrays]} -> trained LBPH recogniser."""
+    rec = cv2.face.LBPHFaceRecognizer_create()
+    faces, labels = [], []
+    for label, arrs in people.items():
+        for a in arrs:
+            faces.append(a); labels.append(label)
+    if not faces:
+        die("no faces found to train on")
+    rec.train(faces, np.array(labels))
+    return rec
+
+# ---- enrolment: records the person's own consent at the moment they enrol ----
+def cmd_enroll(args):
+    cv2, np = _cv()
+    name = args.name
+    if not name.replace("_", "").replace("-", "").isalnum():
+        die("name: letters, numbers, dashes and underscores only")
+    if name != "me" and not args.consent:
+        die('this is someone else: say how they agreed, e.g. --consent "signed form, 3 March"')
+    imgs = [Path(p) for p in args.images]
+    faces = [f for p in imgs for f in _faces(cv2, np, p)]
+    if not faces:
+        die("no face detected in the images you gave")
+    person = HOME / "people" / name
+    person.mkdir(parents=True, exist_ok=True)
+    for i, f in enumerate(faces):
+        cv2.imwrite(str(person / f"{int(time.time())}_{i}.png"), f)
+    consent = person / "consent.json"
+    if not consent.exists():
+        consent.write_text(json.dumps({
+            "name": name,
+            "enrolled_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "enrolled_by": os.environ.get("CL_EXAMINER", os.environ.get("USER", "?")),
+            "consent": args.consent or "own face",
+        }, indent=2) + "\n")
+    print(f"Enrolled {name}: {len(faces)} face(s). Consent recorded at {consent}")
+
+def _load_people(cv2, np):
+    people, names = {}, {}
+    root = HOME / "people"
+    if not root.is_dir():
+        die("no one is enrolled yet; run: cl-identity enroll <name> <image>...")
+    for i, person in enumerate(sorted(p for p in root.iterdir() if p.is_dir())):
+        arrs = []
+        for png in person.glob("*.png"):
+            img = cv2.imread(str(png), cv2.IMREAD_GRAYSCALE)
+            if img is not None:
+                arrs.append(cv2.resize(img, (200, 200)))
+        if arrs:
+            people[i] = arrs; names[i] = person.name
+    return people, names
+
+# ---- your own vault: face confirms identity, passphrase still provides the key ----
+def cmd_vault_init(args):
+    vault = HOME / "vault"
+    vault.mkdir(parents=True, exist_ok=True)
+    src = Path(args.folder)
+    src.is_dir() or die(f"not a folder: {src}")
+    enc = vault / "documents.tar.age"
+    enc.exists() and not args.force and die(f"{enc} exists; pass --force to replace it")
+    tar = subprocess.run(["tar", "-C", str(src), "-cf", "-", "."], stdout=subprocess.PIPE)
+    age = subprocess.run(["age", "-p", "-o", str(enc)], input=tar.stdout)
+    age.returncode == 0 or die("age encryption failed")
+    print(f"Vault created at {enc}. Your face selects the vault; your age passphrase unlocks it.")
+
+def cmd_unlock(args):
+    cv2, np = _cv()
+    vault = HOME / "vault" / "documents.tar.age"
+    vault.exists() or die("no vault yet; run: cl-identity vault-init <folder>")
+    owner = HOME / "people" / "me"
+    owner.is_dir() or die("enrol yourself first as 'me': cl-identity enroll me <image>...")
+    probe = _faces(cv2, np, Path(args.image))
+    probe or die("no face found in the image you gave")
+    arrs = [cv2.resize(cv2.imread(str(p), cv2.IMREAD_GRAYSCALE), (200, 200)) for p in owner.glob("*.png")]
+    rec = _train(cv2, np, {0: arrs})
+    _, dist = rec.predict(probe[0])
+    if dist > MATCH:
+        die(f"face did not match the enrolled owner (distance {dist:.0f} > {MATCH:.0f}); vault stays locked")
+    print(f"Face matched (distance {dist:.0f}). Enter your vault passphrase to decrypt.", file=sys.stderr)
+    out = Path(args.into or "vault-open")
+    out.mkdir(parents=True, exist_ok=True)
+    dec = subprocess.Popen(["age", "-d", str(vault)], stdout=subprocess.PIPE)
+    subprocess.run(["tar", "-C", str(out), "-xf", "-"], stdin=dec.stdout)
+    dec.wait()
+    print(f"Opened into {out}" if dec.returncode == 0 else "Wrong passphrase; vault stays locked.")
+
+# ---- case work: authorised, case-scoped comparison only ----
+def _require_auth(case):
+    r = subprocess.run(["cl-case", "authorized", case])
+    if r.returncode != 0:
+        die(f"case '{case}' has no recorded authorisation.\n"
+            f"             Record consent or a warrant first:  cl-case authorize {case} <who> <scope>")
+
+def cmd_compare(args):
+    cv2, np = _cv()
+    _require_auth(args.case)
+    ev = CASES / args.case / "evidence"
+    ev.is_dir() or die(f"no evidence folder for case {args.case}")
+    probe = _faces(cv2, np, Path(args.probe))
+    probe or die("no face found in the probe image")
+    hits = []
+    exts = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff"}
+    for img in sorted(ev.rglob("*")):
+        if img.suffix.lower() not in exts or img.samefile(args.probe) if img.exists() else False:
+            continue
+        gallery = _faces(cv2, np, img)
+        if not gallery:
+            continue
+        rec = _train(cv2, np, {i: [g] for i, g in enumerate(gallery)})
+        label, dist = rec.predict(probe[0])
+        if dist <= MATCH:
+            hits.append((img.relative_to(ev).as_posix(), round(dist, 1)))
+    report = CASES / args.case / "notes" / "face-comparison.json"
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text(json.dumps({
+        "probe": Path(args.probe).name,
+        "run_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "threshold": MATCH, "matches": hits,
+    }, indent=2) + "\n")
+    subprocess.run(["cl-case", "log", args.case, f"face comparison: {len(hits)} image(s) matched the probe"])
+    print(f"{len(hits)} match(es). Written to {report}")
+    for name, dist in hits:
+        print(f"  {name}  (distance {dist})")
+
+def main():
+    p = argparse.ArgumentParser(prog="cl-identity", description=__doc__.splitlines()[0])
+    sub = p.add_subparsers(dest="cmd", required=True)
+    e = sub.add_parser("enroll", help="enrol a consenting person (or yourself as 'me')")
+    e.add_argument("name"); e.add_argument("images", nargs="+"); e.add_argument("--consent", help="how this person agreed"); e.set_defaults(fn=cmd_enroll)
+    vi = sub.add_parser("vault-init", help="encrypt a folder of your own documents")
+    vi.add_argument("folder"); vi.add_argument("--force", action="store_true"); vi.set_defaults(fn=cmd_vault_init)
+    u = sub.add_parser("unlock", help="match your face, then unlock your vault with your passphrase")
+    u.add_argument("image"); u.add_argument("--into"); u.set_defaults(fn=cmd_unlock)
+    c = sub.add_parser("compare", help="compare a face across one authorised case's images")
+    c.add_argument("case"); c.add_argument("probe"); c.set_defaults(fn=cmd_compare)
+    args = p.parse_args()
+    args.fn(args)
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,49 @@
+# Cloister ISO (personal CHFI / SOC / CEH edition)
+
+A bootable, encrypted USB build of Cloister for one person's own use, built from Kali's
+official live-build scripts plus this overlay. Unlike the VM edition, it runs on bare metal,
+so the whole machine's RAM is available and no host OS sits underneath.
+
+## Status
+**Not built or booted yet.** The scripts, package names and toolkit checksums are tested; the image
+itself, Evidence mode on real disks, the vault and face matching are not. Do not use it on real
+evidence until those have been checked. A face match is a lead for a person to check, never proof.
+
+## Boot modes
+- **Clean** — nothing is kept after shutdown.
+- **Work** — your files and settings on a LUKS-encrypted persistence partition.
+- **Evidence** — Kali forensics mode (no swap, no auto-mount) *plus* a udev rule that forces
+  every disk read-only. `cl-case drive` re-opens only a partition you label `CASES…`.
+
+## Build it (on GitHub Actions, or any Debian/Kali host with Docker)
+```
+node iso/toolkit/bundle.mjs      # download + verify the tools Kali doesn't package -> iso/dist/
+sudo bash iso/build.sh           # or run the "Build ISO" workflow in the Actions tab
+```
+`iso/check-packages.mjs` validates every package name against Kali's live index first, so a
+rename fails in a minute instead of hours in.
+
+## Tools
+- Kali's standard kit (`kali-linux-default`: Metasploit, Burp, nmap, John, sqlmap, …).
+- CHFI: Sleuth Kit/Autopsy, Volatility 3, Plaso, dc3dd/Guymager, libyal parsers, RegRipper,
+  Hayabusa, Velociraptor, MemProcFS, ALEAPP/iLEAPP, Hindsight, oletools, YARA, Ghidra.
+- SOC: Zeek, Suricata, Chainsaw, Sigma, tshark.
+- CEH: `kali-linux-labs` (DVWA, Juice Shop — legal practice targets), plus recon/web tooling.
+- Tools Kali does not package are pinned by version and SHA-256 in `toolkit/manifest.json`,
+  bundled into one verified zip, and installed by `cl-toolkit`.
+
+## Your own tools
+- `cl-identity vault-init` / `unlock` — your face selects your encrypted document vault; your
+  age passphrase is still what decrypts it (a face can be spoofed by a photo, so it is not the key).
+- `cl-case` — case folders, hashed evidence intake, a tamper-evident chain-of-custody log, and reports.
+
+## Consent and authorisation guardrails
+`cl-identity compare` (case-scoped face matching) and `cl-cdr` (call-record / cell-site analysis)
+only run on a case that carries a recorded authorisation:
+```
+cl-case authorize <case> "<who consented, or the warrant>" "<scope>"
+```
+By design these tools have **no** network code, no outside face or phone database, and no
+number-lookup service. They can only ever see faces you enrol with consent or data already
+inside a case folder. There is deliberately no stranger-identification capability (no Clearview-
+style web matching, no live phone tracking) — that is designed out, not switched off.

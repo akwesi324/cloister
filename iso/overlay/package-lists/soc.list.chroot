@@ -1,0 +1,17 @@
+# SOC: network monitoring, log triage, detection rules. No SIEM server: too big for 8 GB of RAM.
+zeek
+suricata
+tshark
+wireshark
+tcpdump
+tcpflow
+ngrep
+nfdump
+chainsaw
+sigma-cli
+python3-evtx
+cyberchef
+lnav
+multitail
+goaccess
+ripgrep

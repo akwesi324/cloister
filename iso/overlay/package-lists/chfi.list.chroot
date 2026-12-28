@@ -1,0 +1,109 @@
+# CHFI: chosen against the objectives in EC-Council's CHFI exam blueprint v4.
+# Imaging and evidence formats
+dc3dd
+dcfldd
+gddrescue
+guymager
+ewf-tools
+afflib-tools
+xmount
+libqcow-utils
+libvhdi-utils
+libvmdk-utils
+hashdeep
+ssdeep
+# File systems, RAID, encryption, carving
+sleuthkit
+autopsy
+libfsapfs-utils
+libfshfs-utils
+libfsntfs-utils
+libvshadow-utils
+libbde-utils
+libfvde-utils
+libluksde-utils
+dislocker
+mdadm
+lvm2
+ntfs-3g
+xfsprogs
+btrfs-progs
+exfatprogs
+testdisk
+foremost
+scalpel
+magicrescue
+extundelete
+ext4magic
+bulk-extractor
+# Windows artefacts
+regripper
+libregf-utils
+libevtx-utils
+liblnk-utils
+libscca-utils
+libesedb-utils
+libolecf-utils
+rifiuti2
+chntpw
+# Timelines
+plaso
+# Memory (Volatility 3 itself comes from the toolkit)
+python3-pefile
+python3-yara
+python3-capstone
+python3-pycryptodome
+python3-pip
+python3-yaml
+lime-forensics-dkms
+# Email and databases
+pff-tools
+pst-utils
+undbx
+sqlitebrowser
+mariadb-client
+# Files, metadata, hidden data
+libimage-exiftool-perl
+hexedit
+ghex
+steghide
+stegseek
+stegsnow
+# Documents and malware
+oletools
+pdfid
+pdf-parser
+yara
+clamav
+binwalk
+detect-it-easy
+upx-ucl
+ghidra
+radare2
+strace
+ltrace
+qemu-system-x86
+virt-manager
+# Phones
+adb
+scrcpy
+apktool
+jadx
+libimobiledevice-utils
+ifuse
+# Password recovery
+ophcrack
+rainbowcrack
+# Cloud and dark web
+awscli
+azure-cli
+torbrowser-launcher
+# Face comparison (your own vault + case-scoped, enrolment-based; OpenCV, no web reach)
+python3-opencv
+python3-numpy
+python3-pil
+facedetect
+# CDR and cell-site analysis of lawfully-held call records (no live tracking, no number lookup)
+python3-phonenumbers
+python3-pandas
+python3-dateutil

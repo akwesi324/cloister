@@ -1,0 +1,4 @@
+# Evidence boot mode only (cloister_evidence on the kernel command line):
+# every disk and partition becomes read-only the moment the kernel sees it.
+# `cl-case drive` re-opens the one partition you keep cases on.
+SUBSYSTEM=="block", ACTION=="add", KERNEL!="loop*|ram*|zram*|sr*|dm-*|md*", IMPORT{cmdline}="cloister_evidence", RUN+="/usr/sbin/blockdev --setro $devnode"

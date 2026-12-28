@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""cl-cdr - call-detail-record and cell-site analysis for Cloister.
+
+This reads call records you ALREADY HAVE in a case (a CSV a carrier handed over under legal
+process, for example) and summarises them: busiest contacts, a timeline, and cell-site movement.
+It parses numbers offline with the phonenumbers library (carrier/region metadata only).
+
+It does NOT locate a live phone, ping a number, or look anyone up online. There is no network
+code here at all. Analysing records requires a recorded authorisation on the case.
+"""
+import argparse, json, os, subprocess, sys, time
+from pathlib import Path
+
+CASES = Path(os.environ.get("CL_CASES", "/mnt/cases"))
+
+def die(msg):
+    print(f"cl-cdr: {msg}", file=sys.stderr); sys.exit(1)
+
+def _require_auth(case):
+    if subprocess.run(["cl-case", "authorized", case]).returncode != 0:
+        die(f"case '{case}' has no recorded authorisation.\n"
+            f"        Record the warrant or consent first:  cl-case authorize {case} <who> <scope>")
+
+def cmd_analyze(args):
+    _require_auth(args.case)
+    try:
+        import pandas as pd
+    except ImportError:
+        die("python3-pandas is required")
+    src = Path(args.csv)
+    src.is_file() or die(f"no such file: {src}")
+    df = pd.read_csv(src, dtype=str).fillna("")
+    cols = {c.lower().strip(): c for c in df.columns}
+    def col(*names):
+        for n in names:
+            if n in cols:
+                return cols[n]
+        return None
+    c_num = col("number", "msisdn", "called", "callee", "party", "b_number")
+    c_time = col("time", "timestamp", "datetime", "start", "start_time", "date")
+    c_dur = col("duration", "dur", "seconds")
+    c_cell = col("cell", "cell_id", "cellid", "cgi", "tower", "site")
+    c_num or die("could not find a phone-number column (number/msisdn/called/party)")
+
+    summary = {"case": args.case, "source": src.name,
+               "run_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+               "records": int(len(df))}
+    try:
+        import phonenumbers
+        from phonenumbers import carrier, geocoder
+        region = os.environ.get("CL_CDR_REGION", "GH")
+        meta = {}
+        for n in df[c_num].unique():
+            n = n.strip()
+            if not n:
+                continue
+            try:
+                pn = phonenumbers.parse(n, None if n.startswith("+") else region)
+                meta[n] = {"valid": phonenumbers.is_valid_number(pn),
+                           "region": geocoder.description_for_number(pn, "en"),
+                           "carrier": carrier.name_for_number(pn, "en")}
+            except Exception:
+                meta[n] = {"valid": False}
+        summary["numbers"] = meta
+    except ImportError:
+        summary["numbers"] = "python3-phonenumbers not installed; skipped carrier/region lookup"
+
+    top = df[c_num].value_counts().head(20)
+    summary["top_contacts"] = [{"number": k, "events": int(v)} for k, v in top.items()]
+    if c_cell:
+        cells = df[c_cell].value_counts().head(20)
+        summary["top_cells"] = [{"cell": k, "events": int(v)} for k, v in cells.items() if k]
+    if c_time:
+        summary["first_event"] = str(df[c_time].min())
+        summary["last_event"] = str(df[c_time].max())
+
+    out = CASES / args.case / "notes" / "cdr-analysis.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(summary, indent=2) + "\n")
+    subprocess.run(["cl-case", "log", args.case, f"CDR analysis of {src.name}: {len(df)} records"])
+    print(f"Analysed {len(df)} records. Written to {out}")
+    print(f"  distinct numbers: {df[c_num].nunique()}")
+    if c_cell:
+        print(f"  distinct cells:   {df[c_cell].nunique()}")
+
+def main():
+    p = argparse.ArgumentParser(prog="cl-cdr", description=__doc__.splitlines()[0])
+    sub = p.add_subparsers(dest="cmd", required=True)
+    a = sub.add_parser("analyze", help="summarise a CDR CSV held in an authorised case")
+    a.add_argument("case"); a.add_argument("csv"); a.set_defaults(fn=cmd_analyze)
+    args = p.parse_args()
+    args.fn(args)
+
+if __name__ == "__main__":
+    main()

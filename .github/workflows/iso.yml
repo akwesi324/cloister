@@ -1,0 +1,32 @@
+# Builds the ISO on GitHub's machines. Only runs when started by hand from the Actions tab.
+name: Build ISO
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  iso:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make room
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/local/.ghcup
+          df -h /
+      - name: Build
+        run: |
+          docker run --rm --privileged -v "$PWD:/src" -w /src docker.io/kalilinux/kali-rolling bash -c '
+            apt-get update &&
+            apt-get install -y --no-install-recommends git ca-certificates live-build cdebootstrap curl wget nodejs zip &&
+            git config --global --add safe.directory "*" &&
+            bash iso/build.sh'
+      - name: Split for download
+        run: |
+          cd iso/dist && sudo chown "$USER" . *.iso*
+          mkdir parts && split -b 1900M -d *.iso parts/cloister.iso. && mv *.iso.sha256 parts/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cloister-iso
+          path: iso/dist/parts
+          retention-days: 3
+          compression-level: 0

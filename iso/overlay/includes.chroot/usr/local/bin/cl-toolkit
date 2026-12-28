@@ -1,0 +1,56 @@
+#!/bin/bash
+# cl-toolkit: install or upgrade the tools Kali does not package, from a Cloister toolkit zip.
+set -euo pipefail
+dest=${CL_TOOLKIT_DIR:-/opt/cloister}
+bin=${CL_TOOLKIT_BIN:-/usr/local/bin}
+die() { echo "cl-toolkit: $*" >&2; exit 1; }
+
+wrap() { # wrap <command> <program> [setup line]
+  printf '#!/bin/bash\n%sexec "%s" "$@"\n' "${3:-}" "$2" > "$bin/$1"
+  chmod 0755 "$bin/$1"
+}
+largest() { find "$1" -type f -name "$2" -printf '%s %p\n' | sort -rn | head -1 | cut -d' ' -f2-; }
+
+check() { # check <zip> <folder>
+  [ -f "$1" ] || die "no such file: $1"
+  unzip -q "$1" -d "$2"
+  [ -f "$2/SHA256SUMS" ] && [ -f "$2/manifest.json" ] || die "$1 is not a Cloister toolkit"
+  (cd "$2" && sha256sum --quiet -c SHA256SUMS) || die "a file is damaged; nothing was installed"
+}
+
+install_all() {
+  local tmp name version how file out prog
+  tmp=$(mktemp -d); trap 'rm -rf "${tmp:-}"' EXIT
+  check "$1" "$tmp"
+  mkdir -p "$dest"
+  while IFS=$'\t' read -r name version how file; do
+    file=${file%$'\r'}
+    out="$dest/$name-$version"
+    rm -rf "$out"; mkdir -p "$out"
+    case $how in
+      bin)
+        install -m 0755 "$tmp/files/$file" "$out/$name"
+        if [[ $file == *.AppImage ]]; then
+          # Unpacked once, so it needs no FUSE and starts faster.
+          (cd "$out" && "./$name" --appimage-extract >/dev/null && rm "$name" && chmod -R a+rX squashfs-root)
+          wrap "$name" "$out/squashfs-root/AppRun"
+        else wrap "$name" "$out/$name"; fi ;;
+      gz) gzip -dc "$tmp/files/$file" > "$out/$name"; chmod 0755 "$out/$name"; wrap "$name" "$out/$name" ;;
+      zip|tar)
+        if [ "$how" = zip ]; then unzip -q "$tmp/files/$file" -d "$out"; else tar -xf "$tmp/files/$file" -C "$out"; fi
+        prog=$(largest "$out" "$name*"); [ -n "$prog" ] || die "$name: program not found in $file"
+        chmod 0755 "$prog"; wrap "$name" "$prog" ;;
+      wheel) pip3 install --quiet --no-index --no-deps --break-system-packages "$tmp/files/$file" ;;
+      *) die "$name: unknown install type $how" ;;
+    esac
+    echo "  $name $version"
+  done < <(jq -r '.tools[] | [.name, .version, .install, (.url | split("/") | last)] | @tsv' "$tmp/manifest.json")
+  cp "$tmp/manifest.json" "$dest/manifest.json"
+}
+
+case ${1:-} in
+  install) [ -n "${2:-}" ] || die "usage: cl-toolkit install <zip>"; [ "$(id -u)" = 0 ] || [ -n "${CL_TOOLKIT_DIR:-}" ] || die "run it with sudo"; install_all "$2" ;;
+  list) jq -r '.tools[] | "\(.name)\t\(.version)\t\(.use)"' "$dest/manifest.json" | tr -d '\r' | column -t -s $'\t' ;;
+  *) echo "cl-toolkit install <zip>   check and install a toolkit
+cl-toolkit list            what is installed" ;;
+esac

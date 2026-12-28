@@ -1,0 +1,12 @@
+#!/bin/bash
+# Make the dark Cloister look the default for the live user, with a safe fallback.
+set -euo pipefail
+update-alternatives --query x-cursor-theme >/dev/null 2>&1 || true
+# If Kali-Dark is not present, fall back to any installed dark theme so the desktop never breaks.
+if [ ! -d /usr/share/themes/Kali-Dark ]; then
+  alt=$(ls -d /usr/share/themes/*-[Dd]ark 2>/dev/null | head -1 || true)
+  [ -n "$alt" ] && sed -i "s/Kali-Dark/$(basename "$alt")/g" /etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/*.xml || true
+fi
+for pc in /etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml; do
+  [ -f "$pc" ] && sed -i 's#<property name="button-icon" type="string" value="[^"]*"/>#<property name="button-icon" type="string" value="/usr/share/pixmaps/cloister-logo.svg"/>#' "$pc" || true
+done

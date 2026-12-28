@@ -1,0 +1,15 @@
+# CEH extras on top of kali-linux-default. kali-linux-labs = DVWA and Juice Shop, legal targets.
+kali-linux-labs
+masscan
+rustscan
+amass
+nuclei
+subfinder
+feroxbuster
+zaproxy
+chisel
+ligolo-ng
+seclists
+bettercap
+kismet
+wifite

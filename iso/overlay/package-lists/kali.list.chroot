@@ -1,0 +1,17 @@
+# Base system, desktop and Kali's standard tools (Metasploit, Burp, nmap, John, sqlmap...).
+kali-linux-core
+kali-desktop-live
+kali-desktop-xfce
+kali-linux-default
+cryptsetup
+cryptsetup-initramfs
+keepassxc
+age
+restic
+curl
+jq
+unzip
+zip
+papirus-icon-theme
+fonts-firacode
+kali-themes

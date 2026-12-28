@@ -1,0 +1,7 @@
+#!/bin/bash
+# Runs once inside the image while it is being built.
+set -euo pipefail
+chmod 0755 /usr/local/bin/cl-case /usr/local/bin/cl-toolkit
+cl-toolkit install /opt/cloister-toolkit.zip
+rm -f /opt/cloister-toolkit.zip
+apt-get clean
