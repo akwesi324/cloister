@@ -1,12 +1,32 @@
 #!/bin/bash
-# Make the dark Cloister look the default for the live user, with a safe fallback.
+# Put the Cloister look in place of Kali's. Fails the build if Kali moves one of these files.
 set -euo pipefail
-update-alternatives --query x-cursor-theme >/dev/null 2>&1 || true
-# If Kali-Dark is not present, fall back to any installed dark theme so the desktop never breaks.
-if [ ! -d /usr/share/themes/Kali-Dark ]; then
-  alt=$(ls -d /usr/share/themes/*-[Dd]ark 2>/dev/null | head -1 || true)
-  [ -n "$alt" ] && sed -i "s/Kali-Dark/$(basename "$alt")/g" /etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/*.xml || true
-fi
-for pc in /etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml; do
-  [ -f "$pc" ] && sed -i 's#<property name="button-icon" type="string" value="[^"]*"/>#<property name="button-icon" type="string" value="/usr/share/pixmaps/cloister-logo.svg"/>#' "$pc" || true
+wall=/usr/share/backgrounds/cloister/cloister.png
+logo=/usr/share/pixmaps/cloister-logo
+[ -d /usr/share/themes/Kali-Dark ]
+
+# Desktop: Kali's settings point every screen at this one link. Then the login screen.
+for f in /usr/share/backgrounds/kali-16x9/default /usr/share/desktop-base/kali-theme/login/background /usr/share/desktop-base/kali-theme/login/background-blurred; do
+  [ -e "$f" ]
+  ln -sfn "$wall" "$f"
 done
+
+# Applications button.
+sed -i "s#^button-icon=.*#button-icon=$logo.svg#" /etc/xdg/xfce4/whiskermenu/defaults.rc
+grep -q "^button-icon=$logo.svg" /etc/xdg/xfce4/whiskermenu/defaults.rc
+
+# Start-up animation: our logo at the size of Kali's, with Kali's other logo layers left empty.
+python3 - "$logo.png" <<'PY'
+import sys
+from PIL import Image
+logo, d = Image.open(sys.argv[1]).convert("RGBA"), "/usr/share/plymouth/themes/kali/"
+for small in ("", "_small"):
+    for name in ("kali-logo", "kali-logo-container", "kali-logo-fade", "outline"):
+        path = f"{d}{name}{small}.png"
+        size = Image.open(path).size
+        new = Image.new("RGBA", size, (0, 0, 0, 0))
+        if name == "kali-logo":
+            mark = logo.copy(); mark.thumbnail(size)
+            new.paste(mark, ((size[0] - mark.width) // 2, (size[1] - mark.height) // 2))
+        new.save(path)
+PY

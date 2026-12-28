@@ -5,8 +5,9 @@ official live-build scripts plus this overlay. Unlike the VM edition, it runs on
 so the whole machine's RAM is available and no host OS sits underneath.
 
 ## Status
-**Not built or booted yet.** The scripts, package names and toolkit checksums are tested; the image
-itself, Evidence mode on real disks, the vault and face matching are not. Do not use it on real
+**Built, and started in virtual machines only** (28 December 2026, BIOS and UEFI, all three modes).
+In Evidence mode a write to a virtual disk was refused. Not tested yet: a real laptop, real disks and
+USB drives, saved storage in Work mode, the vault and face matching. Do not use it on real
 evidence until those have been checked. A face match is a lead for a person to check, never proof.
 
 ## Boot modes

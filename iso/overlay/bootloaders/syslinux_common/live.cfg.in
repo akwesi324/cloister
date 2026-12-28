@@ -12,7 +12,7 @@ label live-work
         append @APPEND_LIVE@ persistent=cryptsetup persistence-encryption=luks persistence
 
 label live-evidence
-        menu label Cloister: ^Evidence   every disk read-only, nothing mounted
+        menu label Cloister: ^Evidence   every disk is read-only
         linux @LINUX@
         initrd @INITRD@
         append @APPEND_LIVE@ noswap systemd.swap=no noautomount cloister_evidence
