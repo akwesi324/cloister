@@ -28,7 +28,7 @@ export function displayBackend(platform = process.platform) {
 
 export function dataDir(platform = process.platform, env = process.env, home = os.homedir()) {
   if (env.CLOISTER_HOME) return env.CLOISTER_HOME;
-  if (platform === "win32") return path.join(env.LOCALAPPDATA || path.join(home, "AppData", "Local"), "Cloister");
+  if (platform === "win32") return path.win32.join(env.LOCALAPPDATA || path.win32.join(home, "AppData", "Local"), "Cloister");
   if (platform === "darwin") return path.join(home, "Library", "Application Support", "Cloister");
   return path.join(env.XDG_DATA_HOME || path.join(home, ".local", "share"), "cloister");
 }
