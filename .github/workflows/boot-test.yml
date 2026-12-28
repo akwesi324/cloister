@@ -1,0 +1,45 @@
+# Starts a finished ISO in a virtual machine on GitHub and keeps the pictures. Run by hand.
+name: Boot test
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: Number of the Build ISO run to test
+        required: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  boot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {mode: clean, firmware: bios}
+          - {mode: work, firmware: uefi}
+          - {mode: evidence, firmware: uefi}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/share/swift
+      - run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends qemu-system-x86 ovmf imagemagick >/dev/null
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloister-iso
+          path: parts
+          run-id: ${{ inputs.run }}
+          github-token: ${{ github.token }}
+      - name: Join and check the image
+        run: |
+          for p in parts/cloister.iso.*; do cat "$p" >> cloister.iso && rm "$p"; done
+          echo "$(cut -d' ' -f1 parts/*.sha256)  cloister.iso" | sha256sum -c
+      - run: sudo python3 iso/boot-test.py cloister.iso ${{ matrix.mode }} ${{ matrix.firmware }} shots
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots-${{ matrix.mode }}
+          path: shots
+          retention-days: 3
