@@ -9,7 +9,12 @@ wrap() { # wrap <command> <program> [setup line]
   printf '#!/bin/bash\n%sexec "%s" "$@"\n' "${3:-}" "$2" > "$bin/$1"
   chmod 0755 "$bin/$1"
 }
-largest() { find "$1" -type f -name "$2" -printf '%s %p\n' | sort -rn | head -1 | cut -d' ' -f2-; }
+# The program is the file with exactly that name, or else the biggest one starting with it.
+program() {
+  local hit; hit=$(find "$1" -type f -name "$2" -print -quit)
+  [ -n "$hit" ] || hit=$(find "$1" -type f -name "$2*" -printf '%s %p\n' | sort -rn | sed -n '1s/^[0-9]* //p')
+  printf '%s' "$hit"
+}
 
 check() { # check <zip> <folder>
   [ -f "$1" ] || die "no such file: $1"
@@ -19,7 +24,7 @@ check() { # check <zip> <folder>
 }
 
 install_all() {
-  local tmp name version how file out prog
+  local name version how file out prog
   tmp=$(mktemp -d); trap 'rm -rf "${tmp:-}"' EXIT
   check "$1" "$tmp"
   mkdir -p "$dest"
@@ -38,13 +43,14 @@ install_all() {
       gz) gzip -dc "$tmp/files/$file" > "$out/$name"; chmod 0755 "$out/$name"; wrap "$name" "$out/$name" ;;
       zip|tar)
         if [ "$how" = zip ]; then unzip -q "$tmp/files/$file" -d "$out"; else tar -xf "$tmp/files/$file" -C "$out"; fi
-        prog=$(largest "$out" "$name*"); [ -n "$prog" ] || die "$name: program not found in $file"
+        prog=$(program "$out" "$name"); [ -n "$prog" ] || die "$name: program not found in $file"
         chmod 0755 "$prog"; wrap "$name" "$prog" ;;
       wheel) pip3 install --quiet --no-index --no-deps --break-system-packages "$tmp/files/$file" ;;
       *) die "$name: unknown install type $how" ;;
     esac
     echo "  $name $version"
   done < <(jq -r '.tools[] | [.name, .version, .install, (.url | split("/") | last)] | @tsv' "$tmp/manifest.json")
+  chmod -R go-w "$dest"
   cp "$tmp/manifest.json" "$dest/manifest.json"
 }
 
