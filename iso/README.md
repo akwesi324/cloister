@@ -6,8 +6,8 @@ so the whole machine's RAM is available and no host OS sits underneath.
 
 ## Status
 **Built, and started in virtual machines only** (28 December 2026, BIOS and UEFI, all three modes).
-In Evidence mode a write to a virtual disk was refused. The start-up password was added after that build
-and has only been tested in a small virtual machine, not in a full Cloister image. Not tested yet: a real laptop, real disks and
+In Evidence mode a write to a virtual disk was refused. The start-up password was set, then asked for
+again, in all three modes, and Evidence mode wrote nothing to the Cloister stick. Not tested yet: a real laptop, real disks and
 USB drives, saved storage in Work mode, the vault and face matching. Do not use it on real
 evidence until those have been checked. A face match is a lead for a person to check, never proof.
 
