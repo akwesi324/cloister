@@ -41,7 +41,7 @@ try:
     time.sleep(100); shot("desktop")
     key("ctrl-alt-t", 12)
     type_("clear; cat /proc/cmdline | sudo tee /dev/ttyS0; sudo lsblk -o NAME,SIZE,RO,LABEL,MOUNTPOINTS | sudo tee /dev/ttyS0\n"); time.sleep(5); shot("disks")
-    type_("clear; sudo dd if=/dev/zero of=/dev/vda bs=512 count=1 conv=fsync\n"); time.sleep(4); shot("write-attempt")
+    type_("clear; sudo dd if=/dev/urandom of=/dev/vda bs=512 count=8 conv=fsync\n"); time.sleep(4); shot("write-attempt")
     type_("clear; cl-toolkit list | sudo tee /dev/ttyS0; cl-case\n"); time.sleep(4); shot("tools")
     type_("clear; vol -h | head -3 | sudo tee /dev/ttyS0; dpkg -l | grep -c ii | sudo tee /dev/ttyS0; echo CHECKS-DONE | sudo tee /dev/ttyS0\n"); time.sleep(15); shot("volatility")
     type_("exit\n"); time.sleep(2); key("alt-f1", 4); shot("applications")
