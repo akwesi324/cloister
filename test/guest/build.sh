@@ -3,7 +3,7 @@
 set -euxo pipefail
 [ "${GITHUB_ACTIONS:-}" = true ] || { echo "only for GitHub's machines"; exit 1; }
 mkdir -p /tmp/out
-apt-get update -q; apt-get install -yq incus nftables jq zenity tcpdump >/dev/null
+apt-get update -q; apt-get install -yq incus nftables jq zenity tcpdump imagemagick >/dev/null
 # Docker's firewall would block the compartments' bridge.
 iptables -P FORWARD ACCEPT
 id analyst >/dev/null 2>&1 || useradd -m analyst

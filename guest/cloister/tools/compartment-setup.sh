@@ -13,6 +13,7 @@ systemctl disable --now xpra-server.socket xpra-server.service >/dev/null 2>&1 |
 
 # Firefox, where it is installed: no telemetry, no start-up calls home, tracking protection on.
 install -D -m 0644 /tmp/cl/firefox-policies.json /etc/firefox/policies/policies.json
+install -D -m 0644 /tmp/cl/firefox-quiet.js /etc/firefox-esr/cloister.js
 
 id analyst >/dev/null 2>&1 || useradd -m -u 1000 -s /bin/bash analyst
 # Inside a compartment the analyst may administer it (install tools, capture packets).

@@ -14,7 +14,7 @@ push_helpers() {
   local c=$1
   cx "$c" rm -rf /tmp/cl
   cx "$c" mkdir -p /tmp/cl
-  incus file push "$CL_DIR/tools/install-tools.sh" "$CL_DIR/tools/compartment-setup.sh" "$CL_DIR/tools/firefox-policies.json" "$c/tmp/cl/"
+  incus file push "$CL_DIR/tools/install-tools.sh" "$CL_DIR/tools/compartment-setup.sh" "$CL_DIR/tools/firefox-policies.json" "$CL_DIR/tools/firefox-quiet.js" "$c/tmp/cl/"
   incus file push "$CL_DIR/tools/$2.list" "$c/tmp/cl/tools.list"
   install_xpra_cmds > /tmp/install-xpra.sh
   incus file push /tmp/install-xpra.sh "$c/tmp/cl/install-xpra.sh"

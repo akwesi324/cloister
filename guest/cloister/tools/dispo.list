@@ -3,6 +3,7 @@ firefox-esr
 webext-ublock-origin-firefox
 jq
 gnupg
+gpgv
 xz-utils
 mupdf
 ristretto

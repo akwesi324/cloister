@@ -10,6 +10,8 @@ KEY_URLS=(
 )
 HOME_DIR=/home/analyst DIR=/home/analyst/tor-browser STAMP=/var/lib/cloister/tor-browser
 
+for t in curl jq gpg gpgv xz; do command -v "$t" >/dev/null || { echo "tor-browser: $t is missing in this compartment; nothing was installed"; exit 4; }; done
+
 say() { echo "tor-browser: $*"; }
 get() { curl -fsSL --proto '=https' --proto-redir '=https' --retry 5 --retry-all-errors -m "${3:-60}" -o "$2" "$1"; }
 

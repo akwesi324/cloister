@@ -191,7 +191,7 @@ cmd_dispose() {
   elif [ "$net" = tor ] && [[ "$1" == *firefox* ]]; then
     echo "Note: this is ordinary Firefox over Tor, which stands out. For Tor Browser, run: cl dispose" >&2
   fi
-  local name="dispo-$(tr -dc a-z0-9 </dev/urandom | head -c 6)"
+  local name="dispo-$(od -An -N3 -tx1 /dev/urandom | tr -d " \n")"
   incus copy "$TEMPLATE/clean" "$name" --ephemeral --instance-only 2>/dev/null \
     || incus copy "$TEMPLATE" "$name" --ephemeral --instance-only
   incus config device override "$name" xpra listen="unix:$SOCK_DIR/xpra-$name.sock" >/dev/null 2>&1 \
