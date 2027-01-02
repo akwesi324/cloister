@@ -20,6 +20,7 @@ incus config get dispo-template user.tor-browser
 echo; echo "== Tor Browser in a throwaway"
 cl netlog clear
 cl dispose --net tor tor-browser https://check.torproject.org/ ; up; echo "$D"
+incus exec "$D" -- sh -c 'systemctl status cloister-display.service --no-pager; journalctl -b --no-pager -u cloister-display -n 40; systemctl list-jobs --no-pager; systemd-analyze blame --no-pager | head; cat /etc/hosts' > "$out/display.txt" 2>&1; head -90 "$out/display.txt"
 sleep 75
 incus exec "$D" -- sh -c 'apt-get install -yq x11-utils xdotool >/dev/null 2>&1; DISPLAY=:100 xwininfo -root -tree' > "$out/windows.txt" 2>&1
 incus exec "$D" --user 1000 --env HOME=/home/analyst --env XDG_RUNTIME_DIR=/tmp/xpra-run -- sh -c 'xpra screenshot /tmp/s.png :100' > "$out/shot.log" 2>&1; incus file pull "$D/tmp/s.png" "$out/tor-browser.png"; picture tor-browser

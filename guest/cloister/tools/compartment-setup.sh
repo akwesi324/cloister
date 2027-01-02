@@ -29,6 +29,8 @@ After=network.target
 User=analyst
 Environment=XDG_RUNTIME_DIR=/tmp/xpra-run
 ExecStartPre=/bin/mkdir -p /tmp/xpra-run
+# A copy has a new name. Without this line it asks the network who it is, which is slow over Tor.
+ExecStartPre=+/bin/sh -c 'grep -qw "$(hostname)" /etc/hosts || echo "127.0.1.1 $(hostname)" >> /etc/hosts'
 # Loopback only. The core VM reaches it through an Incus proxy socket that only the core's
 # analyst user can open. Clipboard, file transfer, printing, audio and webcam are all off:
 # data crosses compartments only through `cl clip` and `cl copy`.

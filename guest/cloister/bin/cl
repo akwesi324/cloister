@@ -48,7 +48,7 @@ is_system() { [[ "$1" == sys-* ]]; }
 ensure_running() {
   local c=$1
   running "$c" || incus start "$c"
-  for _ in $(seq 1 30); do
+  for _ in $(seq 1 90); do
     incus exec "$c" -- systemctl is-active --quiet cloister-display.service 2>/dev/null && return 0
     sleep 1
   done
