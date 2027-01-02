@@ -1,0 +1,16 @@
+# Cloister rules: what may pass between compartments with `cl copy` and `cl clip`.
+# The first line that fits decides. Nothing fits: Cloister asks.
+#
+#   what   from         to           decision
+#   copy   pentest      vault        ask      ask every time
+#   clip   soc          forensics    allow    no question
+#   copy   dispo-*      *            deny     never
+#
+# what: copy, clip or *        from and to: a compartment's name; * stands for anything
+# The vault is stricter whatever you write here: anything leaving it is always asked about.
+#
+# To change these: sudo mousepad /etc/cloister/rules        To see them: cl rules
+
+*      dispo-*      vault        deny
+copy   *            *            ask
+clip   *            *            ask

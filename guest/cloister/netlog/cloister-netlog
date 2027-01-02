@@ -1,0 +1,7 @@
+#!/bin/bash
+# Root helper for `cl netlog`: print or empty the list kept by seen.nft.
+case "${1:-}" in
+  show) exec nft -j list set inet cloister_seen seen ;;
+  clear) exec nft flush set inet cloister_seen seen ;;
+  *) echo "usage: cloister-netlog show|clear" >&2; exit 2 ;;
+esac

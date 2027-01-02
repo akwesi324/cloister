@@ -1,5 +1,9 @@
 # Throwaway compartment template (`cl dispose`) and the host-level disposable VM.
 firefox-esr
+webext-ublock-origin-firefox
+jq
+gnupg
+xz-utils
 mupdf
 ristretto
 mousepad

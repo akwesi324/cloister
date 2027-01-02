@@ -14,7 +14,7 @@ push_helpers() {
   local c=$1
   cx "$c" rm -rf /tmp/cl
   cx "$c" mkdir -p /tmp/cl
-  incus file push "$CL_DIR/tools/install-tools.sh" "$CL_DIR/tools/compartment-setup.sh" "$c/tmp/cl/"
+  incus file push "$CL_DIR/tools/install-tools.sh" "$CL_DIR/tools/compartment-setup.sh" "$CL_DIR/tools/firefox-policies.json" "$c/tmp/cl/"
   incus file push "$CL_DIR/tools/$2.list" "$c/tmp/cl/tools.list"
   install_xpra_cmds > /tmp/install-xpra.sh
   incus file push /tmp/install-xpra.sh "$c/tmp/cl/install-xpra.sh"
@@ -38,6 +38,13 @@ build_compartment() { # name list-name
   progress "compartment-$c" "installing tools (this is the long part)"
   cx "$c" bash /tmp/cl/install-tools.sh /tmp/cl/tools.list | tee -a "$CL_LOG"
   cx "$c" rm -rf /tmp/cl
+  if [ "$c" = dispo-template ]; then
+    incus file push --mode 0755 "$CL_DIR/tools/tor-browser" "$c/usr/local/bin/tor-browser"
+    incus file push --mode 0755 "$CL_DIR/tools/tor-browser-setup.sh" "$c/usr/local/sbin/tor-browser-setup"
+    # Without Tor Browser the rest still works, and `cl update throwaway` tries again.
+    cx "$c" tor-browser-setup 2>&1 | tee -a "$CL_LOG" || log "Tor Browser could not be installed yet (later: cl update throwaway)"
+    /usr/local/bin/cl record-tor-browser
+  fi
   incus config device remove "$c" eth0
   incus config device add "$c" xpra proxy bind=host \
     listen="unix:/run/cloister/xpra-$c.sock" connect=tcp:127.0.0.1:14650 \

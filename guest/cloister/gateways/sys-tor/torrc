@@ -3,6 +3,9 @@
 # into TransPort and their DNS into DNSPort below. Each client address gets its own circuits.
 SocksPort 10.152.152.1:9050 IsolateClientAddr IsolateDestAddr
 TransPort 10.152.152.1:9040 IsolateClientAddr IsolateDestAddr
+# Tor Browser's own port. It sends a different SOCKS login for every site, so Tor already gives each
+# site its own circuit; the flags are the ones Tor Browser asks for when it runs Tor itself.
+SocksPort 10.152.152.1:9150 IsolateClientAddr IsolateSOCKSAuth KeepAliveIsolateSOCKSAuth ExtendedErrors
 DNSPort 10.152.152.1:5353
 VirtualAddrNetworkIPv4 10.192.0.0/10
 AutomapHostsOnResolve 1

@@ -30,8 +30,9 @@ entry soc-wireshark "soc: Wireshark" "cl run soc wireshark" network-wired
 entry soc-firefox "soc: Firefox (CyberChef)" "cl run soc firefox-esr /usr/share/cyberchef/index.html" web-browser
 entry forensics-autopsy "forensics: Ghidra" "cl run forensics ghidra" applications-science
 entry vault-keepass "vault: KeePassXC" "cl run vault keepassxc" dialog-password
-entry dispo-tor "Disposable: Tor browser session" "cl dispose --net tor firefox-esr" security-high
-entry dispo-term "Disposable: terminal (no network)" "cl dispose --net none xfce4-terminal" utilities-terminal
+entry dispo-tor "Throwaway: Tor Browser" "cl dispose" security-high
+entry dispo-web "Throwaway: Firefox, not on Tor" "cl dispose --net direct" web-browser
+entry dispo-term "Throwaway: terminal (no network)" "cl dispose --net none xfce4-terminal" utilities-terminal
 entry list "Cloister: status" "xfce4-terminal --hold -e 'bash -c \"cl list; echo; cl tor status\"'" dialog-information
 
 mkdir -p /etc/xdg/menus/applications-merged /usr/share/desktop-directories

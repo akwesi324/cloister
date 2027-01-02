@@ -11,6 +11,9 @@ bash /tmp/cl/install-xpra.sh
 # The package enables a system-wide Xpra server; Cloister runs its own per-compartment one.
 systemctl disable --now xpra-server.socket xpra-server.service >/dev/null 2>&1 || true
 
+# Firefox, where it is installed: no telemetry, no start-up calls home, tracking protection on.
+install -D -m 0644 /tmp/cl/firefox-policies.json /etc/firefox/policies/policies.json
+
 id analyst >/dev/null 2>&1 || useradd -m -u 1000 -s /bin/bash analyst
 # Inside a compartment the analyst may administer it (install tools, capture packets).
 echo 'analyst ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/analyst

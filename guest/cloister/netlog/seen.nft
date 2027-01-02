@@ -1,0 +1,17 @@
+#!/usr/sbin/nft -f
+# What compartments on the "direct" network have tried to reach. Kept in memory only, for a day:
+# never written to disk, gone at shutdown. sys-tor and sys-vpn keep the same list for theirs.
+table inet cloister_seen
+delete table inet cloister_seen
+table inet cloister_seen {
+  set seen {
+    type ether_addr . ipv4_addr . inet_proto . inet_service
+    flags dynamic,timeout
+    timeout 1d
+    size 16384
+  }
+  chain watch {
+    type filter hook prerouting priority -150; policy accept;
+    iifname "clnet" meta l4proto { tcp, udp } ct state new th dport != 67 update @seen { ether saddr . ip daddr . meta l4proto . th dport }
+  }
+}

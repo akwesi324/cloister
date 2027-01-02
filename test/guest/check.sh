@@ -1,0 +1,68 @@
+#!/bin/bash
+# What the guide promises, checked on the running compartments.
+set -uo pipefail
+out=/tmp/out; fails=0
+ok() { echo "ok    $1"; }; bad() { echo "FAIL  $1"; fails=$((fails + 1)); }
+check() { local m=$1; shift; if "$@"; then ok "$m"; else bad "$m"; fi; }
+newest() { incus list -c n -f csv | grep '^dispo-' | grep -v template | head -1; }
+up() { for _ in $(seq 1 30); do [ -n "$(newest)" ] && break; sleep 1; done; D=$(newest); }
+gone() { for _ in $(seq 1 40); do incus info "$1" >/dev/null 2>&1 || return 0; sleep 1; done; return 1; }
+
+echo "Waiting for Tor"
+for _ in $(seq 1 60); do cl tor status | grep -q 'Bootstrapped 100' && break; sleep 5; done
+cl tor status | tee "$out/tor.txt"; check "Tor is connected" grep -q 'Bootstrapped 100' "$out/tor.txt"
+check "Tor Browser is in the template" test -n "$(incus config get dispo-template user.tor-browser)"
+incus config get dispo-template user.tor-browser
+
+echo; echo "== Tor Browser in a throwaway"
+cl netlog clear
+cl dispose --net tor tor-browser https://check.torproject.org/ ; up; echo "$D"
+sleep 75
+incus exec "$D" -- sh -c 'apt-get install -yq x11-utils xdotool >/dev/null 2>&1; DISPLAY=:100 xwininfo -root -tree' > "$out/windows.txt" 2>&1
+incus exec "$D" --user 1000 --env HOME=/home/analyst --env XDG_RUNTIME_DIR=/tmp/xpra-run -- sh -c 'xpra screenshot /tmp/s.png :100' > "$out/shot.log" 2>&1; incus file pull "$D/tmp/s.png" "$out/tor-browser.png"
+cat "$out/windows.txt" | grep -i "tor browser\|congrat\|sorry" | head
+check "check.torproject.org says Tor Browser is set up correctly" grep -qi 'Congratulations' "$out/windows.txt"
+incus exec "$D" -- ps -eo user,args > "$out/ps.txt"
+check "no second Tor was started" bash -c "! grep -E '(^| |/)tor( |$)' '$out/ps.txt' | grep -v tor-browser | grep -q ."
+cl netlog "$D" | tee "$out/netlog-tor.txt"
+check "its traffic uses Tor Browser's own port" grep -q 'tcp 9150' "$out/netlog-tor.txt"
+# Everything else fails closed.
+check "nothing but Tor: a ping to the internet fails" bash -c "! incus exec '$D' -- timeout 5 ping -c1 -W3 1.1.1.1 >/dev/null 2>&1"
+check "nothing but Tor: UDP gets no answer" bash -c "! incus exec '$D' -- timeout 8 bash -c 'exec 3<>/dev/udp/1.1.1.1/123; printf \"\\x1b%.0s\" {1..48} >&3; head -c1 <&3' | grep -q ."
+incus exec sys-tor -- systemctl stop tor@default
+check "with Tor stopped, nothing gets out" bash -c "! incus exec '$D' -- curl -s -m 15 https://example.com >/dev/null"
+incus exec "$D" -- pkill -f start-tor-browser; incus exec "$D" -- pkill -f firefox
+check "closing it deletes the compartment" gone "$D"
+check "Tor Browser does not start without the gateway" bash -c "! incus exec soc -- true || true; cl start soc; incus file push --mode 0755 /opt/cloister/tools/tor-browser soc/tmp/tb; incus exec soc -- /tmp/tb 2>&1 | grep -q 'was not started'"
+incus exec sys-tor -- systemctl start tor@default
+for _ in $(seq 1 40); do cl tor status | grep -q running && break; sleep 3; done; sleep 40
+
+echo; echo "== Quiet Firefox, left alone on a blank page"
+tcpdump -i clnet -n -l udp port 53 > "$out/dns-raw.txt" 2>/dev/null & td=$!
+sleep 2; : > "$out/dns-raw.txt"
+ip=$(incus exec soc -- hostname -I | cut -d' ' -f1)
+cl run soc firefox-esr; sleep 120
+incus exec soc --user 1000 --env HOME=/home/analyst --env XDG_RUNTIME_DIR=/tmp/xpra-run -- sh -c 'xpra screenshot /tmp/s.png :100' >/dev/null 2>&1; incus file pull soc/tmp/s.png "$out/firefox.png"
+kill $td; grep "IP $ip\." "$out/dns-raw.txt" | grep -oE '(A|AAAA|HTTPS)\? [^ ]+' | sort | uniq -c | sort -rn | tee "$out/firefox-contacts.txt"
+check "no telemetry, adverts or studies" bash -c "! grep -qE 'telemetry|incoming|normandy|pocket|contile|merino|ads' '$out/firefox-contacts.txt'"
+cl netlog soc | tee "$out/netlog-soc.txt"
+incus exec soc -- pkill -f firefox
+
+echo; echo "== Helium"
+printf '#!/bin/bash\nexit 0\n' > /usr/local/bin/zenity; chmod 0755 /usr/local/bin/zenity
+cl helium soc < /dev/null > "$out/helium.log" 2>&1; tail -3 "$out/helium.log"
+check "Helium installs from its signed repository" incus exec soc -- sh -c 'command -v helium && helium --version'
+cl net soc tor; check "Helium refuses to run on Tor" bash -c "cl run soc helium 2>&1 | grep -q 'not made for Tor'"
+cl net soc direct
+
+echo; echo "== Rules, updates, list"
+incus exec soc --user 1000 -- sh -c 'echo hello > /home/analyst/note.txt'
+cl copy soc:/home/analyst/note.txt vault < /dev/null; check "a copy that is allowed arrives" incus exec vault -- test -s /home/analyst/Incoming/soc/note.txt
+check "the vault has no network card" bash -c "! incus exec vault -- ip -br link | grep -v '^lo' | grep -q ."
+cl update soc > "$out/update-soc.txt" 2>&1; check "a compartment updates" grep -q 'Up to date' "$out/update-soc.txt"
+cl update throwaway > "$out/update.txt" 2>&1; tail -3 "$out/update.txt"; check "the throwaway updates over Tor" grep -q 'Up to date' "$out/update.txt"
+check "the template is off the network again" test "$(cl net dispo-template)" = none
+cl dispose --net none xfce4-terminal; up; check "a throwaway still starts after an update" test -n "$D"
+cl netlog clear; cl netlog soc | tee "$out/netlog-clear.txt"; check "the network list empties" bash -c "! grep -q '^soc' '$out/netlog-clear.txt'"
+cl list
+echo; echo "$fails failed"; [ "$fails" = 0 ]

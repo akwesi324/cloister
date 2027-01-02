@@ -1,0 +1,11 @@
+#!/bin/bash
+# Tor Browser for throwaway compartments. It uses the Tor that already runs in sys-tor instead of
+# starting its own, which would send Tor through Tor. Port 9150 on the gateway is kept for it.
+gateway=10.152.152.1 port=9150
+if ! timeout 5 bash -c ": < /dev/tcp/$gateway/$port" 2>/dev/null; then
+  echo "tor-browser: the Tor gateway does not answer, so Tor Browser was not started." >&2
+  exit 1
+fi
+export TOR_PROVIDER=none TOR_SKIP_LAUNCH=1 TOR_SOCKS_HOST=$gateway TOR_SOCKS_PORT=$port
+# Not exec: `cl dispose` watches for this script, and deletes the compartment when it ends.
+/home/analyst/tor-browser/Browser/start-tor-browser "$@"

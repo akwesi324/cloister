@@ -59,7 +59,7 @@ cat <<'EOF'
  Optional next steps:
    cl vpn import ~/my-vpn.conf && cl vpn up    (WireGuard .conf or OpenVPN .ovpn)
    cl net pentest vpn                          (send a compartment through the VPN)
-   cl dispose                                  (throwaway Firefox over Tor)
+   cl dispose                                  (throwaway Tor Browser)
    cl list                                     (everything at a glance)
 
  Press Enter to close.

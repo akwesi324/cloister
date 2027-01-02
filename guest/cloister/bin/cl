@@ -6,6 +6,9 @@ declare -A COLOR=([vault]="#1f1f1f" [pentest]="#d32f2f" [soc]="#ef8a00" [forensi
 DISPO_COLOR="#7f8c8d"
 NETS=(direct tor vpn none)
 SOCK_DIR=/run/cloister
+RULES=${CL_RULES:-/etc/cloister/rules}
+TOOLS=${CL_TOOLS:-/opt/cloister/tools}
+TEMPLATE=dispo-template
 
 usage() {
   cat <<'EOF'
@@ -18,9 +21,13 @@ cl - Cloister compartments
   cl net <comp> [direct|tor|vpn|none]  Show or change a compartment's network
   cl copy <comp>:<path> <comp>         Copy a file to <comp>:~/Incoming/<from>/
   cl clip <from> <to>                  Copy the clipboard from one compartment to another
+  cl rules                             What may pass between compartments, and what is asked
   cl dispose [--net tor|vpn|direct|none] [command...]
-                                       Throwaway compartment (default: Firefox over Tor),
-                                       deleted completely when its window closes
+                                       Throwaway compartment, deleted completely when its
+                                       window closes (default: Tor Browser; Firefox with --net)
+  cl netlog [<comp>] | clear           What compartments tried to reach in the last day
+  cl update <comp>|throwaway           Install updates (throwaway: also Tor Browser)
+  cl helium <comp>                     Add the Helium browser to a compartment that is not on Tor
   cl reset <comp>                      Roll a compartment back to its freshly built state
   cl vpn import <file> | up | down | status
   cl tor status
@@ -54,6 +61,9 @@ net_of() {
   case "$net" in clnet) echo direct ;; cltor) echo tor ;; clvpn) echo vpn ;; "") echo none ;; *) echo "$net" ;; esac
 }
 
+# A fixed network address for each name, so `cl netlog` always knows who is who.
+mac_of() { sha256sum <<<"cloister $1" | sed -E 's/^(..)(..)(..).*/10:66:6a:\1:\2:\3/'; }
+
 set_net() { # comp net [--quiet]
   local c=$1 net=$2 bridge
   case "$net" in
@@ -64,7 +74,10 @@ set_net() { # comp net [--quiet]
   is_system "$c" && die "gateway networks are fixed"
   incus config device remove "$c" eth0 >/dev/null 2>&1 || true
   if [ -n "$bridge" ]; then
-    incus config device add "$c" eth0 nic network="$bridge" name=eth0 security.mac_filtering=true >/dev/null
+    incus config device add "$c" eth0 nic network="$bridge" name=eth0 hwaddr="$(mac_of "$c")" security.mac_filtering=true >/dev/null
+  fi
+  if [ "$net" = tor ] && [[ "$c" != dispo-* ]]; then
+    echo "Note: on Tor, browse with the throwaway Tor Browser (cl dispose). Other browsers stand out." >&2
   fi
   [ "${3:-}" = --quiet ] || echo "$c: network is now '$net'"
 }
@@ -94,15 +107,40 @@ launch() { # comp command...
 run_in() { # comp command...
   local c=$1; shift
   need "$c"; is_system "$c" && die "gateways have no desktop"
+  [ "${1##*/}" = helium ] && [ "$(net_of "$c")" = tor ] && die "Helium is not made for Tor and would stand out there. Use: cl dispose"
   ensure_running "$c"
   attach "$c" "${COLOR[$c]:-$DISPO_COLOR}"
   launch "$c" "$@"
 }
 
+# What the rules say about moving something: prints ask, allow or deny.
+ruling() { # copy|clip from to
+  local what from to say
+  if [ -r "$RULES" ]; then
+    while read -r what from to say _; do
+      case "$what" in ''|'#'*) continue ;; esac
+      case "$say" in ask|allow|deny) ;; *) echo "cl: rule not understood, asking instead: $what $from $to $say" >&2; say=ask ;; esac
+      # shellcheck disable=SC2053 # the right-hand sides are patterns on purpose
+      if [[ "$1" == $what && "$2" == $from && "$3" == $to ]]; then echo "$say"; return; fi
+    done < "$RULES"
+  fi
+  echo ask
+}
+
+# Ask, allow or refuse. Leaving the vault is always asked about, twice for files.
+permit() { # copy|clip from to question
+  local say; say=$(ruling "$1" "$2" "$3")
+  [ "$say" = deny ] && die "your rules do not let $2 $1 to $3 (see: cl rules)"
+  [ "$2" = vault ] && say=ask
+  [ "$say" = allow ] || confirm "$4" || die "cancelled"
+}
+
+cmd_rules() { grep -vE '^[[:space:]]*(#|$)' "$RULES" 2>/dev/null || echo "No rules: Cloister asks every time."; echo; echo "First match decides. Change them: sudo mousepad $RULES"; }
+
 cmd_list() {
   printf '%-16s %-9s %-8s %s\n' COMPARTMENT STATE NETWORK NOTE
   incus list -c ns -f csv | while IFS=, read -r name state; do
-    case "$name" in dispo-template) continue ;; esac
+    case "$name" in $TEMPLATE) continue ;; esac
     note=""
     [ "$name" = vault ] && note="never networked"
     is_system "$name" && note="gateway"
@@ -118,7 +156,7 @@ cmd_copy() {
   need "$from"; need "$dst"
   [ "$from" != "$dst" ] || die "source and destination are the same"
   is_system "$dst" && die "files cannot be copied into gateways"
-  confirm "Copy '$path' from $from to $dst?" || die "cancelled"
+  permit copy "$from" "$dst" "Copy '$path' from $from to $dst?"
   [ "$from" = vault ] && { confirm "This takes data OUT of the vault. Are you sure?" || die "cancelled"; }
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' RETURN
@@ -135,19 +173,27 @@ cmd_clip() {
   local from=${1:-} to=${2:-} data
   [ -n "$from" ] && [ -n "$to" ] || die "usage: cl clip <from> <to>"
   need "$from"; need "$to"
-  [ "$from" = vault ] && { confirm "Copy the vault's clipboard to $to?" || die "cancelled"; }
+  permit clip "$from" "$to" "Copy the clipboard from $from to $to?"
   data=$(incus exec "$from" --user 1000 --env DISPLAY=:100 -- xclip -selection clipboard -o 2>/dev/null) || die "$from has nothing on its clipboard"
   printf '%s' "$data" | incus exec "$to" --user 1000 --env DISPLAY=:100 -- xclip -selection clipboard -i
   echo "Clipboard copied from $from to $to (${#data} characters)."
 }
 
 cmd_dispose() {
-  local net=tor
+  local net=tor age
   if [ "${1:-}" = --net ]; then net=${2:?}; shift 2; fi
-  [ $# -gt 0 ] || set -- firefox-esr
+  if [ $# -eq 0 ]; then if [ "$net" = tor ]; then set -- tor-browser; else set -- firefox-esr; fi; fi
+  if [ "$1" = tor-browser ]; then
+    [ "$net" = tor ] || die "Tor Browser needs the Tor network: cl dispose"
+    age=$(tor_browser_age)
+    [ -n "$age" ] || die "Tor Browser is not installed yet. Run: cl update throwaway"
+    [ "$age" -le 30 ] || echo "Tor Browser was last checked for updates $age days ago. Run: cl update throwaway" >&2
+  elif [ "$net" = tor ] && [[ "$1" == *firefox* ]]; then
+    echo "Note: this is ordinary Firefox over Tor, which stands out. For Tor Browser, run: cl dispose" >&2
+  fi
   local name="dispo-$(tr -dc a-z0-9 </dev/urandom | head -c 6)"
-  incus copy dispo-template/clean "$name" --ephemeral --instance-only 2>/dev/null \
-    || incus copy dispo-template "$name" --ephemeral --instance-only
+  incus copy "$TEMPLATE/clean" "$name" --ephemeral --instance-only 2>/dev/null \
+    || incus copy "$TEMPLATE" "$name" --ephemeral --instance-only
   incus config device override "$name" xpra listen="unix:$SOCK_DIR/xpra-$name.sock" >/dev/null 2>&1 \
     || incus config device set "$name" xpra listen="unix:$SOCK_DIR/xpra-$name.sock"
   set_net "$name" "$net" --quiet
@@ -164,6 +210,83 @@ cmd_dispose() {
     rm -f "$SOCK_DIR/attach-$name.pid" "$SOCK_DIR/attach-$name.log"
   ) >/dev/null 2>&1 &
   disown
+}
+
+# Days since Tor Browser was last found to be current; nothing if it is not installed.
+tor_browser_age() {
+  local stamp; stamp=$(incus config get "$TEMPLATE" user.tor-browser 2>/dev/null || true)
+  [[ "$stamp" =~ ^[0-9.]+\ ([0-9]+)$ ]] && echo $(( ($(date +%s) - BASH_REMATCH[1]) / 86400 )) || true
+}
+
+cmd_update() {
+  local c=${1:?usage: cl update <comp>|throwaway} was net failed=""
+  [ "$c" = throwaway ] && c=$TEMPLATE
+  need "$c"; net=$(net_of "$c")
+  [ "$c" = vault ] && die "the vault has no network, so it cannot update itself"
+  if [ "$c" = "$TEMPLATE" ]; then net=tor; incus stop "$c" --force >/dev/null 2>&1 || true; set_net "$c" tor --quiet; fi
+  [ "$net" != none ] || die "$c has no network. Give it one first, for example: cl net $c direct"
+  running "$c" && was=1 || { was=0; incus start "$c"; }
+  echo "Updating $c over the '$net' network..."
+  for _ in $(seq 1 30); do incus exec "$c" -- sh -c 'ip -4 route | grep -q ^default' && break; sleep 1; done
+  incus exec "$c" --env DEBIAN_FRONTEND=noninteractive -- sh -c 'apt-get update && apt-get -y upgrade && apt-get clean' || failed="system updates"
+  if [ "$c" = "$TEMPLATE" ]; then
+    incus exec "$c" -- tor-browser-setup || failed="${failed:+$failed and }Tor Browser"
+    record_tor_browser
+    incus stop "$c" --force
+    set_net "$c" none --quiet
+    incus snapshot create "$c" clean --reuse
+  elif [ "$was" = 0 ]; then incus stop "$c"; fi
+  [ -z "$failed" ] || die "could not finish: $failed. What was there before still works; try again later"
+  echo "Up to date."
+}
+
+# Keep the version and date where they can be read while the template is switched off.
+record_tor_browser() { incus config set "$TEMPLATE" user.tor-browser="$(incus exec "$TEMPLATE" -- cat /var/lib/cloister/tor-browser 2>/dev/null || true)"; }
+
+cmd_helium() {
+  local c=${1:?usage: cl helium <comp>}
+  need "$c"
+  case "$c" in vault) die "the vault never gets a network" ;; sys-*|dispo-*) die "not in $c" ;; esac
+  case "$(net_of "$c")" in
+    tor) die "$c is on Tor, and Helium is not made for Tor. Use: cl dispose" ;;
+    none) die "$c has no network. Give it one first, for example: cl net $c direct" ;;
+  esac
+  confirm "Install the Helium browser in $c? It comes from Helium's own package repository." || die "cancelled"
+  ensure_running "$c"
+  incus exec "$c" -- bash -s < "$TOOLS/helium-setup.sh"
+  echo "Done. Start it with: cl run $c helium    Keep it current with: cl update $c"
+}
+
+# One line per place: network, address, port. Read from the three lists kept in memory.
+cmd_netlog() {
+  local c=${1:-} names n
+  if [ "$c" = clear ]; then
+    sudo -n /usr/local/sbin/cloister-netlog clear
+    for n in sys-tor sys-vpn; do ! running "$n" || incus exec "$n" -- nft flush set inet cloister_seen seen; done
+    echo "The list is empty."; return
+  fi
+  [ -z "$c" ] || need "$c"
+  [ "$c" = vault ] && { echo "The vault has no network card, so there is nothing to list."; return; }
+  names=$(for n in $(incus list -c n -f csv); do is_system "$n" || echo "$(mac_of "$n") $n"; done)
+  {
+    sudo -n /usr/local/sbin/cloister-netlog show | sed 's/^/direct\t/'
+    for n in tor vpn; do ! running "sys-$n" || incus exec "sys-$n" -- nft -j list set inet cloister_seen seen | sed "s/^/$n\t/"; done
+  } | jq -rR --arg names "$names" --arg want "$c" '
+    ($names | split("\n") | map(split(" ") | {(.[0]): .[1]}) | add // {}) as $who
+    | split("\t") as [$net, $doc]
+    | $doc | fromjson? | .nftables[] | .set? // empty | .elem[]? | (.elem.val // .val // .) | .concat // empty
+    | . as [$mac, $ip, $proto, $port] | ($who[$mac] // "deleted or gateway") as $name
+    | select($want == "" or $name == $want)
+    | ($proto | if . == 6 then "tcp" elif . == 17 then "udp" else tostring end) as $p
+    | (if $port == 53 then "name lookup"
+       elif $net == "tor" and $ip == "10.152.152.1" and $port == 9150 then "Tor Browser (the sites stay private)"
+       elif $net == "tor" and $p == "udp" then "blocked: Tor does not carry it"
+       else "" end) as $note
+    | [$name, $net, $ip, "\($p) \($port)", $note] | @tsv' | sort -u | {
+      printf '%-20s %-8s %-16s %-10s %s\n' COMPARTMENT NETWORK ADDRESS PORT NOTE
+      while IFS=$'\t' read -r a b d e f; do printf '%-20s %-8s %-16s %-10s %s\n' "$a" "$b" "$d" "$e" "$f"; done
+    }
+  echo; echo "Last 24 hours or since start-up, in memory only. Empty it with: cl netlog clear"
 }
 
 cmd_reset() {
@@ -191,6 +314,11 @@ case "${1:-}" in
   copy) cmd_copy "${2:-}" "${3:-}" ;;
   clip) cmd_clip "${2:-}" "${3:-}" ;;
   dispose) shift; cmd_dispose "$@" ;;
+  rules) cmd_rules ;;
+  netlog) cmd_netlog "${2:-}" ;;
+  update) cmd_update "${2:-}" ;;
+  helium) cmd_helium "${2:-}" ;;
+  record-tor-browser) record_tor_browser ;;
   reset) cmd_reset "${2:-}" ;;
   vpn)
     case "${2:-status}" in

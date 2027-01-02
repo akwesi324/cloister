@@ -1,0 +1,27 @@
+# Builds the gateways, the throwaway template and two small compartments with the real scripts,
+# then uses them: Tor Browser through sys-tor, updates, rules and the network list.
+name: Guest test
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: [main]
+    paths: ["guest/**", "test/guest/**", ".github/workflows/guest-test.yml"]
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: npm test && npm run check:sh
+      - run: sudo bash test/guest/build.sh
+      - run: sudo bash test/guest/check.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: guest-test
+          path: /tmp/out
+          retention-days: 3
