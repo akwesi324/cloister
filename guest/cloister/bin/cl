@@ -199,6 +199,14 @@ cmd_dispose() {
   set_net "$name" "$net" --quiet
   incus start "$name"
   ensure_running "$name"
+  if [ "$net" != none ]; then
+    # Programs that start before the network is there fail without a word.
+    for _ in $(seq 1 30); do incus exec "$name" -- sh -c 'ip -4 route | grep -q ^default' 2>/dev/null && break; sleep 1; done
+  fi
+  if [ "$1" = tor-browser ] && ! incus exec "$name" -- timeout 5 bash -c ': < /dev/tcp/10.152.152.1/9150' 2>/dev/null; then
+    incus stop "$name" --force >/dev/null 2>&1 || true
+    die "the Tor gateway does not answer, so Tor Browser was not started. Look at: cl tor status"
+  fi
   attach "$name" "$DISPO_COLOR"
   launch "$name" "$@"
   echo "$name is running ($net). It is destroyed when its last window closes."
