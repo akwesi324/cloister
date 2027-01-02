@@ -55,4 +55,4 @@ KeePassXC, GnuPG, age, a text editor.
 
 ## Disposable (grey)
 
-Firefox ESR, MuPDF, Ristretto, Mousepad, `file`, `xxd`, `strings`, ExifTool, YARA, pdfid, oletools, 7-Zip.
+Tor Browser (`cl dispose`), Firefox ESR with uBlock Origin, MuPDF, Ristretto, Mousepad, `file`, `xxd`, `strings`, ExifTool, YARA, pdfid, oletools, 7-Zip.

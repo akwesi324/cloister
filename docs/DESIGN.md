@@ -56,15 +56,18 @@ All compartments are unprivileged Incus containers with `security.idmap.isolated
 - **clnet** is a NAT bridge. "direct" compartments reach the internet through the core VM, then through QEMU's user-mode NAT on the host.
 - **cltor** has no address on the core VM, so the only device on it with an uplink is sys-tor. sys-tor's nftables redirects client TCP SYNs to Tor's `TransPort` and DNS to `DNSPort`, drops all forwarding, and has `ip_forward=0`. A misconfigured client therefore gets no connectivity, never a clearnet leak. `IsolateClientAddr` gives every compartment separate circuits.
 - **clvpn** works the same way with sys-vpn. Its forward chain only allows `eth1 → wg0/tun0`, so if the tunnel is down, client traffic has no permitted path. DNS for clients is answered by dnsmasq, whose only upstream is the provider's resolver (or 9.9.9.9) reached through the tunnel. Plain-DNS leaks on the uplink are dropped.
-- NICs use `security.mac_filtering` against spoofing.
+- NICs use `security.mac_filtering` against spoofing, with a fixed address worked out from the compartment's name.
+- `cl netlog` reads three nftables sets (core VM, sys-tor, sys-vpn) that hold compartment, address and port for a day. They live in memory only: nothing is written to disk and they are gone at shutdown. Names and pages are not recorded, and Tor Browser's sites are not visible at all.
 
 ### Windows and the clipboard
 
-Each compartment runs its own Xpra server on display `:100`, bound to the container's loopback. The core reaches it through an Incus proxy device: a Unix socket in `/run/cloister`, mode 0600, owned by the core's analyst user. Compartments therefore cannot read each other's windows or keystrokes, unlike a shared X server. The Xpra clipboard, file transfer, printing, audio and webcam are disabled on both ends. `cl clip` and `cl copy` are the only ways data moves, and both ask for confirmation, twice when the source is the vault.
+Each compartment runs its own Xpra server on display `:100`, bound to the container's loopback. The core reaches it through an Incus proxy device: a Unix socket in `/run/cloister`, mode 0600, owned by the core's analyst user. Compartments therefore cannot read each other's windows or keystrokes, unlike a shared X server. The Xpra clipboard, file transfer, printing, audio and webcam are disabled on both ends. `cl clip` and `cl copy` are the only ways data moves, and both ask for confirmation unless a rule in `/etc/cloister/rules` says `allow` or `deny`. The first matching rule decides, and a missing or unreadable rule means ask. Two things are fixed: leaving the vault is always asked about (twice for files), whatever the rules say, and the default rules never let a throwaway write to the vault.
 
 ### Disposables
 
 - `cl dispose` makes an `--ephemeral` copy of `dispo-template/clean` with a random name, attaches it to Tor by default, and stops it when the program exits. Incus then deletes it.
+- On Tor the program is Tor Browser, not Firefox: the Tor Project advises against other browsers over Tor, because they can be told apart. The template's copy is installed only if the Tor Project's signature is good, and never replaced by an older version. `cl update throwaway` refreshes it over Tor, and `cl dispose` says so when it is more than 30 days old.
+- Tor Browser does not start its own Tor. It uses port 9150 on sys-tor, which keeps its usual separate circuit for each site (`IsolateSOCKSAuth`). It has no control port, so "New Identity" and the circuit display are not available: close the window and open a new throwaway instead.
 - `cloister open <file>` copies the file into a temporary host folder, which QEMU exposes as a read-only virtual FAT disk. The VM starts with `-snapshot` (no writes reach the disk image) and `-nic none`, and is mounted `ro,noexec,nosuid,nodev`. The temporary folder is deleted when QEMU exits.
 
 ### Encryption
@@ -94,7 +97,7 @@ The root disk holds only the OS and contains no user data.
 
 - **A compromised host OS.** Windows or macOS can read VM memory and keystrokes. Qubes avoids this by being the host; Cloister cannot.
 - **Kernel exploits between containers.** Compartments share the core VM's kernel, and a container escape reaches the core VM and the other compartments. For high-risk malware use `cloister open` (a separate VM) or a dedicated analysis machine.
-- **Global adversaries against Tor**, or a malicious VPN provider.
+- **Global adversaries against Tor**, or a malicious VPN provider. Tor does not guarantee anonymity: signing in to your own account tells the site who you are.
 - **Hardware attacks**, firmware implants, or cold-boot attacks while running.
 
 ## Resource budget (8 GB host)

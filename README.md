@@ -24,10 +24,11 @@ Everything lives in one folder on your computer. Delete the folder and Cloister 
 
 - **Compartments instead of one big toolbox.** A compromised browser in `pentest` cannot read the evidence in `forensics` or the keys in `vault`. Each compartment has its own filesystem, process space, user IDs and network.
 - **Coloured window borders.** Every window carries its compartment's colour and name in the title, as in Qubes, so you always know where you are typing.
-- **No shared clipboard or drag-and-drop.** Data crosses compartments only when you ask: `cl clip pentest soc` or `cl copy forensics:report.pdf vault`, each with a confirmation.
+- **No shared clipboard or drag-and-drop.** Data crosses compartments only when you ask: `cl clip pentest soc` or `cl copy forensics:report.pdf vault`, each with a confirmation unless your own rules say otherwise (`cl rules`). Nothing leaves the vault without asking, and a throwaway can never write to it.
 - **Per-compartment networking:** `direct`, `tor` (everything forced through Tor, nothing else can leave), `vpn` (WireGuard or OpenVPN, kill switch when the tunnel drops) or `none`.
+- **Quiet browsers.** Firefox sends no usage data and runs no experiments, and blocks trackers. Every address Cloister contacts on its own is listed in [docs/NETWORK.md](docs/NETWORK.md), and `cl netlog` shows what each compartment tried to reach. Helium can be added with `cl helium soc`.
 - **Encrypted at rest.** All compartments sit on a LUKS2 (Argon2id) disk unlocked by a passphrase at boot.
-- **Throwaway sessions.** `cl dispose` starts a fresh compartment (Firefox over Tor by default) that is destroyed when you close it. `cloister open file.pdf` opens a file in a separate VM with no network card that is discarded afterwards.
+- **Throwaway sessions.** `cl dispose` starts a fresh compartment with **Tor Browser** that is destroyed when you close it. `cloister open file.pdf` opens a file in a separate VM with no network card that is discarded afterwards.
 - **Tools:** about 120 tools across pentest, SOC and forensics. See [docs/TOOLS.md](docs/TOOLS.md).
 
 ## Requirements
@@ -68,10 +69,15 @@ cl term pentest                 # terminal in pentest
 cl run soc wireshark
 cl net pentest vpn              # route pentest through the VPN
 cl vpn import ~/work.conf && cl vpn up
-cl dispose                      # throwaway Firefox over Tor
+cl dispose                      # throwaway Tor Browser
+cl dispose --net direct         # throwaway Firefox, not on Tor
 cl dispose --net none xfce4-terminal
 cl copy forensics:/home/analyst/case1/report.pdf vault
 cl clip pentest soc
+cl rules                        # what may pass between compartments
+cl netlog soc                   # what soc tried to reach in the last day
+cl update throwaway             # newest Tor Browser for throwaways
+cl helium soc                   # add the Helium browser to soc
 cl reset pentest                # back to the freshly built state
 cl missing soc                  # tools unavailable on this CPU/release
 ```
@@ -92,7 +98,7 @@ bin/cloister.js        host launcher (Node, no dependencies)
 launcher/              QEMU command lines, image download/verification, seed server
 guest/cloud-init/      first-boot configuration
 guest/cloister/        provisioning steps, gateways, tool lists, `cl` and the first-run wizard
-docs/                  design, threat model, tools
+docs/                  design, threat model, network promise, tools
 test/                  unit tests (npm test) and shell syntax checks (npm run check:sh)
 ```
 
