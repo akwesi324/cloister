@@ -8,7 +8,7 @@ newest() { incus list -c n -f csv | grep '^dispo-' | grep -v template | head -1;
 up() { for _ in $(seq 1 30); do [ -n "$(newest)" ] && break; sleep 1; done; D=$(newest); }
 gone() { for _ in $(seq 1 40); do incus info "$1" >/dev/null 2>&1 || return 0; sleep 1; done; return 1; }
 
-shoot() { incus exec "$1" --user 1000 --env DISPLAY=:100 -- bash -c 'best=; area=0; for w in $(xdotool search --onlyvisible --name ".+"); do eval "$(xdotool getwindowgeometry --shell $w)"; if [ $((WIDTH*HEIGHT)) -gt $area ]; then area=$((WIDTH*HEIGHT)); best=$w; fi; done; import -window $best /tmp/s.png'; }
+shoot() { incus exec "$1" --user 1000 --env HOME=/home/analyst --env DISPLAY=:100 -- bash -c 'best=; area=0; for w in $(xdotool search --onlyvisible --name ".+"); do eval "$(xdotool getwindowgeometry --shell $w)"; if [ $((WIDTH*HEIGHT)) -gt $area ]; then area=$((WIDTH*HEIGHT)); best=$w; fi; done; import -window $best /tmp/s.png'; }
 # GitHub's files cannot always be downloaded, so the log carries small copies of the pictures.
 picture() { [ -s "$out/$1.png" ] || { echo "no picture $1"; return; }; convert "$out/$1.png" -resize 1000x -quality 45 "$out/$1.jpg"; echo "PICTURE $1"; base64 -w 4000 "$out/$1.jpg"; echo "END $1"; }
 
@@ -19,16 +19,11 @@ check "Tor Browser is in the template" test -n "$(incus config get dispo-templat
 incus config get dispo-template user.tor-browser
 
 echo; echo "== Tor Browser in a throwaway"
-cl dispose --net tor xfce4-terminal; up
-incus exec "$D" -- timeout 5 bash -c ': < /dev/tcp/10.152.152.1/9150' && echo "port 9150 answers" || { echo "port 9150 does not answer"; incus exec sys-tor -- ss -ltn; incus exec sys-tor -- journalctl -u tor@default -n 15 --no-pager -o cat; }
-echo "-- Tor Browser's own words"
-incus exec "$D" --user 1000 --group 1000 --cwd /home/analyst --env HOME=/home/analyst --env DISPLAY=:100 --env XDG_RUNTIME_DIR=/tmp/xpra-run -- timeout 25 bash -x /usr/local/bin/tor-browser --verbose https://check.torproject.org/ 2>&1 | head -60; echo "-- end"
-incus stop "$D" --force; gone "$D"
 cl netlog clear
 cl dispose --net tor tor-browser https://check.torproject.org/ ; up; echo "$D"
 incus exec "$D" -- sh -c 'systemctl status cloister-display.service --no-pager; journalctl -b --no-pager -u cloister-display -n 40; systemctl list-jobs --no-pager; systemd-analyze blame --no-pager | head; cat /etc/hosts' > "$out/display.txt" 2>&1; head -12 "$out/display.txt"
-sleep 75
-incus exec "$D" -- sh -c 'DISPLAY=:100 xwininfo -root -tree' > "$out/windows.txt" 2>&1
+sleep 90
+incus exec "$D" --user 1000 --env HOME=/home/analyst --env DISPLAY=:100 -- xwininfo -root -tree > "$out/windows.txt" 2>&1
 shoot "$D"; incus file pull "$D/tmp/s.png" "$out/tor-browser.png"; picture tor-browser
 cat "$out/windows.txt" | grep -i "tor browser\|congrat\|sorry" | head
 check "check.torproject.org says Tor Browser is set up correctly" grep -qi 'Congratulations' "$out/windows.txt"
@@ -69,6 +64,8 @@ cl net soc direct
 echo; echo "== Rules, updates, list"
 incus exec soc --user 1000 -- sh -c 'echo hello > /home/analyst/note.txt'
 cl copy soc:/home/analyst/note.txt vault < /dev/null; check "a copy that is allowed arrives" incus exec vault -- test -s /home/analyst/Incoming/soc/note.txt
+cl start vault; incus exec soc --user 1000 --env HOME=/home/analyst --env DISPLAY=:100 -- sh -c 'printf from-soc | xclip -selection clipboard -i >/dev/null 2>&1'
+timeout 20 cl clip soc vault < /dev/null; check "the clipboard crosses when you say yes" test "$(incus exec vault --user 1000 --env HOME=/home/analyst --env DISPLAY=:100 -- timeout 5 xclip -selection clipboard -o)" = from-soc
 check "the vault has no network card" bash -c "! incus exec vault -- ip -br link | grep -v '^lo' | grep -q ."
 cl update soc > "$out/update-soc.txt" 2>&1; check "a compartment updates" grep -q 'Up to date' "$out/update-soc.txt"
 cl update throwaway > "$out/update.txt" 2>&1; tail -3 "$out/update.txt"; check "the throwaway updates over Tor" grep -q 'Up to date' "$out/update.txt"

@@ -174,8 +174,8 @@ cmd_clip() {
   [ -n "$from" ] && [ -n "$to" ] || die "usage: cl clip <from> <to>"
   need "$from"; need "$to"
   permit clip "$from" "$to" "Copy the clipboard from $from to $to?"
-  data=$(incus exec "$from" --user 1000 --env DISPLAY=:100 -- xclip -selection clipboard -o 2>/dev/null) || die "$from has nothing on its clipboard"
-  printf '%s' "$data" | incus exec "$to" --user 1000 --env DISPLAY=:100 -- xclip -selection clipboard -i
+  data=$(incus exec "$from" --user 1000 --env HOME=/home/analyst --env DISPLAY=:100 -- xclip -selection clipboard -o 2>/dev/null) || die "$from has nothing on its clipboard"
+  printf '%s' "$data" | incus exec "$to" --user 1000 --env HOME=/home/analyst --env DISPLAY=:100 -- xclip -selection clipboard -i >/dev/null 2>&1
   echo "Clipboard copied from $from to $to (${#data} characters)."
 }
 
