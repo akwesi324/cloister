@@ -19,9 +19,14 @@ check "Tor Browser is in the template" test -n "$(incus config get dispo-templat
 incus config get dispo-template user.tor-browser
 
 echo; echo "== Tor Browser in a throwaway"
+cl dispose --net tor xfce4-terminal; up
+incus exec "$D" -- timeout 5 bash -c ': < /dev/tcp/10.152.152.1/9150' && echo "port 9150 answers" || { echo "port 9150 does not answer"; incus exec sys-tor -- ss -ltn; incus exec sys-tor -- journalctl -u tor@default -n 15 --no-pager -o cat; }
+echo "-- Tor Browser's own words"
+incus exec "$D" --user 1000 --group 1000 --cwd /home/analyst --env HOME=/home/analyst --env DISPLAY=:100 --env XDG_RUNTIME_DIR=/tmp/xpra-run -- timeout 25 bash -x /usr/local/bin/tor-browser --verbose https://check.torproject.org/ 2>&1 | head -60; echo "-- end"
+incus stop "$D" --force; gone "$D"
 cl netlog clear
 cl dispose --net tor tor-browser https://check.torproject.org/ ; up; echo "$D"
-incus exec "$D" -- sh -c 'systemctl status cloister-display.service --no-pager; journalctl -b --no-pager -u cloister-display -n 40; systemctl list-jobs --no-pager; systemd-analyze blame --no-pager | head; cat /etc/hosts' > "$out/display.txt" 2>&1; head -90 "$out/display.txt"
+incus exec "$D" -- sh -c 'systemctl status cloister-display.service --no-pager; journalctl -b --no-pager -u cloister-display -n 40; systemctl list-jobs --no-pager; systemd-analyze blame --no-pager | head; cat /etc/hosts' > "$out/display.txt" 2>&1; head -12 "$out/display.txt"
 sleep 75
 incus exec "$D" -- sh -c 'DISPLAY=:100 xwininfo -root -tree' > "$out/windows.txt" 2>&1
 shoot "$D"; incus file pull "$D/tmp/s.png" "$out/tor-browser.png"; picture tor-browser
