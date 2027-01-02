@@ -61,7 +61,10 @@ if ! apt-get install -y --no-install-recommends xpra xpra-x11 2>/dev/null && ! a
   curl -fsSL https://xpra.org/xpra.asc -o /usr/share/keyrings/xpra.asc
   echo "deb [signed-by=/usr/share/keyrings/xpra.asc] https://xpra.org/ $codename main" > /etc/apt/sources.list.d/xpra.list
   apt-get update
+  # Newer Xpra comes in parts, and the part that shows X11 windows is only "recommended".
   apt-get install -y --no-install-recommends xpra
+  if apt-cache show xpra-x11 >/dev/null 2>&1; then apt-get install -y --no-install-recommends xpra-x11; fi
 fi
+apt-get install -y --no-install-recommends xvfb xauth
 EOF
 }

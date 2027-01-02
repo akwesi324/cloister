@@ -46,3 +46,11 @@ EOF
 systemctl daemon-reload
 systemctl enable cloister-display.service
 systemctl restart cloister-display.service
+
+# Prove that windows can open. A display that keeps crashing must stop the build here, with its reason.
+for _ in $(seq 1 45); do
+  if timeout 2 bash -c ': < /dev/tcp/127.0.0.1/14650' 2>/dev/null; then echo "display is up"; exit 0; fi
+  sleep 1
+done
+journalctl -u cloister-display.service -n 20 --no-pager
+echo "the display did not start"; exit 1

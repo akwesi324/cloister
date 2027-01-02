@@ -11,6 +11,7 @@ cp -r guest/cloister /opt/cloister; find /opt/cloister -name '*.sh' -exec chmod 
 # Only what the checks need: the real tool lists take hours.
 sed -i 's/^CL_COMPARTMENTS=.*/CL_COMPARTMENTS=(vault soc)/' /opt/cloister/lib.sh
 printf 'firefox-esr\nwebext-ublock-origin-firefox\n' > /opt/cloister/tools/soc.list
+printf 'xdotool\nimagemagick\nx11-utils\n' | tee -a /opt/cloister/tools/soc.list >> /opt/cloister/tools/dispo.list
 echo nano > /opt/cloister/tools/vault.list
 sed -i 's/driver: btrfs/driver: dir/; /source: \/dev\/mapper/d; s/^    config:$/&/' /opt/cloister/steps/core/30-incus.sh
 python3 - <<'P'

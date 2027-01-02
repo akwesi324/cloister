@@ -8,6 +8,7 @@ newest() { incus list -c n -f csv | grep '^dispo-' | grep -v template | head -1;
 up() { for _ in $(seq 1 30); do [ -n "$(newest)" ] && break; sleep 1; done; D=$(newest); }
 gone() { for _ in $(seq 1 40); do incus info "$1" >/dev/null 2>&1 || return 0; sleep 1; done; return 1; }
 
+shoot() { incus exec "$1" --user 1000 --env DISPLAY=:100 -- bash -c 'best=; area=0; for w in $(xdotool search --onlyvisible --name ".+"); do eval "$(xdotool getwindowgeometry --shell $w)"; if [ $((WIDTH*HEIGHT)) -gt $area ]; then area=$((WIDTH*HEIGHT)); best=$w; fi; done; import -window $best /tmp/s.png'; }
 # GitHub's files cannot always be downloaded, so the log carries small copies of the pictures.
 picture() { [ -s "$out/$1.png" ] || { echo "no picture $1"; return; }; convert "$out/$1.png" -resize 1000x -quality 45 "$out/$1.jpg"; echo "PICTURE $1"; base64 -w 4000 "$out/$1.jpg"; echo "END $1"; }
 
@@ -22,8 +23,8 @@ cl netlog clear
 cl dispose --net tor tor-browser https://check.torproject.org/ ; up; echo "$D"
 incus exec "$D" -- sh -c 'systemctl status cloister-display.service --no-pager; journalctl -b --no-pager -u cloister-display -n 40; systemctl list-jobs --no-pager; systemd-analyze blame --no-pager | head; cat /etc/hosts' > "$out/display.txt" 2>&1; head -90 "$out/display.txt"
 sleep 75
-incus exec "$D" -- sh -c 'apt-get install -yq x11-utils xdotool >/dev/null 2>&1; DISPLAY=:100 xwininfo -root -tree' > "$out/windows.txt" 2>&1
-incus exec "$D" --user 1000 --env HOME=/home/analyst --env XDG_RUNTIME_DIR=/tmp/xpra-run -- sh -c 'xpra screenshot /tmp/s.png :100' > "$out/shot.log" 2>&1; incus file pull "$D/tmp/s.png" "$out/tor-browser.png"; picture tor-browser
+incus exec "$D" -- sh -c 'DISPLAY=:100 xwininfo -root -tree' > "$out/windows.txt" 2>&1
+shoot "$D"; incus file pull "$D/tmp/s.png" "$out/tor-browser.png"; picture tor-browser
 cat "$out/windows.txt" | grep -i "tor browser\|congrat\|sorry" | head
 check "check.torproject.org says Tor Browser is set up correctly" grep -qi 'Congratulations' "$out/windows.txt"
 incus exec "$D" -- ps -eo user,args > "$out/ps.txt"
@@ -46,7 +47,7 @@ tcpdump -i clnet -n -l udp port 53 > "$out/dns-raw.txt" 2>/dev/null & td=$!
 sleep 2; : > "$out/dns-raw.txt"
 ip=$(incus exec soc -- hostname -I | cut -d' ' -f1)
 cl run soc firefox-esr; sleep 120
-incus exec soc --user 1000 --env HOME=/home/analyst --env XDG_RUNTIME_DIR=/tmp/xpra-run -- sh -c 'xpra screenshot /tmp/s.png :100' >/dev/null 2>&1; incus file pull soc/tmp/s.png "$out/firefox.png"; picture firefox
+shoot soc; incus file pull soc/tmp/s.png "$out/firefox.png"; picture firefox
 kill $td; grep "IP $ip\." "$out/dns-raw.txt" | grep -oE '(A|AAAA|HTTPS)\? [^ ]+' | sort | uniq -c | sort -rn | tee "$out/firefox-contacts.txt"
 check "no telemetry, adverts or studies" bash -c "! grep -qE 'telemetry|incoming|normandy|classify-client|push.services|pocket|contile|merino|ads' '$out/firefox-contacts.txt'"
 incus exec soc -- curl -s -o /dev/null https://example.com; cl netlog soc | tee "$out/netlog-soc.txt"; cloister-netlog show | head -c 1500; echo
